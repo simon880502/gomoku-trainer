@@ -362,17 +362,32 @@ window.addEventListener('pagehide', () => { if (ai.b && !ai.over) aiSave('未完
 
 // ---------- GitHub Gist 雲端同步 ----------
 // token 只存在本機 localStorage，不會送到 api.github.com 以外的地方
+// vault.json：用密碼加密的 token（tools/encrypt-token.mjs 產生），PBKDF2-SHA256 + AES-GCM
+let VAULT = null;
+fetch('vault.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(v => { VAULT = v; if ($('log').classList.contains('on')) renderLog(); }).catch(() => {});
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function vaultDecrypt(v, pw) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: unb64(v.salt), iterations: v.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(v.iv) }, key, unb64(v.ct)));
+}
 const GIST_DESC = 'gomoku-trainer-sync', GIST_FILE = 'gomoku-sync.json';
 function syncCard() {
   const tok = store.get('ghToken', ''), last = store.get('syncAt', 0);
   const lastTxt = last ? new Date(last).toLocaleString() : '尚未同步';
+  const tokenForm = `<div class="bar"><input id="ghTok" type="password" placeholder="ghp_…" autocomplete="off" style="flex:1">
+    <button id="ghSave"${VAULT ? '' : ' class="primary"'}>連結並同步</button></div>`;
+  if (!tok && VAULT) return `<div class="card"><h3>雲端同步</h3>
+    <p><small>輸入你的同步密碼解鎖。密碼只在這台裝置上解密，不會傳出去。</small></p>
+    <div class="bar"><input id="vaultPw" type="password" placeholder="同步密碼" autocomplete="current-password" style="flex:1">
+    <button id="vaultOpen" class="primary">解鎖並同步</button></div><p id="syncMsg" class="msg"></p>
+    <details><summary><small>改用 token</small></summary>${tokenForm}</details></div>`;
   if (!tok) return `<div class="card"><h3>雲端同步（GitHub Gist）</h3>
     <p><small>貼上只勾 <b>gist</b> 權限的 classic token（github.com/settings/tokens/new?scopes=gist），紀錄會存成私密 gist，多台裝置共用。token 只存在這台裝置；裝置遺失請到 github.com/settings/tokens 撤銷。</small></p>
-    <div class="bar"><input id="ghTok" type="password" placeholder="ghp_…" autocomplete="off" style="flex:1">
-    <button id="ghSave" class="primary">連結並同步</button></div><p id="syncMsg" class="msg"></p></div>`;
+    ${tokenForm}<p id="syncMsg" class="msg"></p></div>`;
   return `<div class="card"><h3>雲端同步（GitHub Gist）</h3>
     <div class="row"><span>上次同步</span><small id="syncAt">${lastTxt}</small></div>
-    <div class="bar"><button id="ghSync" class="primary">立即同步</button><button id="ghLogout">登出（清除 token）</button></div>
+    <div class="bar"><button id="ghSync" class="primary">立即同步</button><button id="ghLogout">登出</button></div>
     <p id="syncMsg" class="msg"></p></div>`;
 }
 function bindSync() {
@@ -382,6 +397,18 @@ function bindSync() {
     store.set('ghToken', t); store.set('gistId', '');
     msg('同步中…'); const r = await gistSync(); if (r !== true) { store.set('ghToken', ''); msg(r); } else renderLog();
   };
+  if ($('vaultOpen')) {
+    const go = async () => {
+      const pw = $('vaultPw').value; if (!pw) return;
+      msg('解鎖中…');
+      let t;
+      try { t = await vaultDecrypt(VAULT, pw); } catch { return msg('密碼錯誤'); }
+      store.set('ghToken', t); msg('同步中…');
+      const r = await gistSync(); if (r !== true) { store.set('ghToken', ''); msg(r); } else renderLog();
+    };
+    $('vaultOpen').onclick = go;
+    $('vaultPw').onkeydown = e => { if (e.key === 'Enter') go(); };
+  }
   if ($('ghSync')) $('ghSync').onclick = async () => { msg('同步中…'); const r = await gistSync(); r === true ? renderLog() : msg(r); };
   if ($('ghLogout')) $('ghLogout').onclick = () => { store.set('ghToken', ''); store.set('gistId', ''); renderLog(); };
 }
