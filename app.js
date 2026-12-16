@@ -561,3 +561,13 @@ function renderTerms() {
     el.appendChild(card);
   });
 }
+
+// 鎖定縮放：iOS Safari 不理 user-scalable=no，另外擋雙指與連點放大
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('dblclick', e => e.preventDefault(), { passive: false });
+let lastTouchEnd = 0;
+document.addEventListener('touchend', e => {
+  const now = Date.now();
+  if (now - lastTouchEnd < 350 && !e.target.closest('input, select, textarea')) e.preventDefault();
+  lastTouchEnd = now;
+}, { passive: false });
