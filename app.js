@@ -13,6 +13,7 @@ document.querySelectorAll('nav button').forEach(btn => btn.onclick = () => {
   if (btn.dataset.tab === 'puzzle' && !pz.cur) nextPuzzle();
   if (btn.dataset.tab === 'ai') aiDraw();
   if (btn.dataset.tab === 'log') renderLog();
+  if (btn.dataset.tab === 'terms') renderTerms();
 });
 
 // 畫棋盤；marks: {last, hints:[], five:[], wrong}
@@ -449,3 +450,74 @@ function canPlace(cv, i) {
 }
 attachLoupe($('aiBoard'));
 attachLoupe($('pzBoard'));
+
+// ---------- 名詞說明 ----------
+// 圖例：每列字串，X 黑、O 白、. 空、* 關鍵點（下這裡）、| 棋盤邊或被擋
+const TERMS = [
+  ['基本', [
+    ['連五', '同色五子連成一線（橫、直、斜），就贏了。本站規則五子以上都算贏。', ['.XXXXX.']],
+    ['先手 / 後手', '黑先下是先手，白是後手。先手有主動權；後手要先防守，再找機會反擊。你執白勝率較低，就是後手防守還不夠。', null],
+  ]],
+  ['四（下一手就能成五）', [
+    ['活四', '兩端都空的四連。對手只能擋一頭，下一手必勝。', ['.XXXX.']],
+    ['衝四（死四）', '只剩一個點能成五的四，一頭被擋或中間有空格。對手擋住那一點就沒事，但對手「必須」擋，所以衝四能爭取先手。', ['OXXXX*', 'XX*XX', 'X*XXX']],
+  ]],
+  ['三（再下一手會變成四）', [
+    ['活三', '兩端都空的三子，再下一手能變活四。對手必須立刻處理，否則就輸。分「連三」和中間空一格的「跳三」。', ['..XXX..', '.X.XX.']],
+    ['眠三', '一頭被擋的三子，最多只能變衝四，威脅小，不必急著擋。', ['OXXX..']],
+    ['活二 / 眠二', '兩端空的兩子是活二，能發展成活三；被擋一頭是眠二。開局時多做活二，替之後的活三鋪路。', ['..XX..']],
+  ]],
+  ['殺著（必勝手）', [
+    ['四三', '一手同時做出一個四和一個活三。對手擋四，你就把活三變活四，必勝。最常見的勝法，也是你最常被殺的方式。', null],
+    ['雙四', '一手做出兩個四，對手只能擋一個。', null],
+    ['三三', '一手做出兩個活三。對手只擋得了一個，另一個變活四。', null],
+    ['殺著', '本站把活四、雙四、四三、三三統稱「殺著」：下了之後對手怎麼擋都輸。練習題「進攻：找殺著」就是在練找這一手。', null],
+  ]],
+  ['防守', [
+    ['擋四', '對手有四，一定要擋在成五的那一點，沒有例外。', ['OOOO*']],
+    ['化解殺著', '對手下一手就有殺著時，要提前破壞：擋在他的關鍵點，或擋住他的活三。這是你的最大弱點（實戰失誤率約 40%），練習題「防守」專練這個。', null],
+    ['衝四爭先', '自己衝四，逼對手擋，一來一往搶到先手再去防守或進攻。前提是衝完之後自己仍然安全。', null],
+    ['活三要擋哪', '連三擋兩端其中一頭；跳三通常擋中間的空格最有效，因為一次破壞整條線。', ['.X*XX.']],
+  ]],
+  ['其他', [
+    ['禁手', '正式「連珠」規則限制黑棋不能下三三、四四、長連。本站和 PlayOK 五子棋都沒有禁手，黑白都能用三三。', null],
+    ['棋盤座標', '橫向 a–o，縱向 1–15，例如天元是 h8。', null],
+  ]],
+];
+function miniBoard(rows) {
+  const W = rows[0].length, H = rows.length, c = 26;
+  const cv = document.createElement('canvas'), dpr = window.devicePixelRatio || 1;
+  cv.width = (W * c + 8) * dpr; cv.height = (H * c + 8) * dpr; cv.style.width = (W * c + 8) + 'px'; cv.style.height = (H * c + 8) + 'px';
+  const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  g.fillStyle = '#dcb36a'; g.fillRect(0, 0, W * c + 8, H * c + 8);
+  g.strokeStyle = '#5a4020';
+  for (let y = 0; y < H; y++) { g.beginPath(); g.moveTo(4, 4 + y * c + c / 2); g.lineTo(4 + W * c, 4 + y * c + c / 2); g.stroke(); }
+  for (let x = 0; x < W; x++) { g.beginPath(); g.moveTo(4 + x * c + c / 2, 4); g.lineTo(4 + x * c + c / 2, 4 + H * c); g.stroke(); }
+  rows.forEach((r, y) => [...r].forEach((ch, x) => {
+    const px = 4 + x * c + c / 2, py = 4 + y * c + c / 2;
+    if (ch === 'X' || ch === 'O') { g.beginPath(); g.arc(px, py, c * .42, 0, 7); g.fillStyle = ch === 'X' ? '#111' : '#fff'; g.fill(); if (ch === 'O') { g.strokeStyle = '#111'; g.stroke(); g.strokeStyle = '#5a4020'; } }
+    if (ch === '*') { g.beginPath(); g.arc(px, py, c * .22, 0, 7); g.fillStyle = 'rgba(200,85,27,.85)'; g.fill(); }
+  }));
+  return cv;
+}
+function renderTerms() {
+  const el = $('terms'); if (el.dataset.done) return; el.dataset.done = 1;
+  el.innerHTML = '<div class="card"><small>圖例：黑子、白子，<b style="color:#c8551b">橘點</b>＝關鍵點（該下或該擋的地方）。</small></div>';
+  TERMS.forEach(([sec, items]) => {
+    const card = document.createElement('div'); card.className = 'card';
+    card.innerHTML = `<h3>${sec}</h3>`;
+    items.forEach(([name, desc, pic]) => {
+      const d = document.createElement('div'); d.style.margin = '10px 0';
+      d.innerHTML = `<b>${name}</b><p style="margin:4px 0">${desc}</p>`;
+      const PICS = {
+        '活四': [['.XXXX.']], '四三': [['........', '........', '.....X..', '.....X..', '.OXXX*..', '........', '........']],
+        '三三': [['.......', '...X...', '...X...', '.XX*...', '.......']], '雙四': [['XXX.*.XXX']],
+      };
+      const pics = PICS[name] || (pic ? pic.map(r => [r]) : []);
+      const wrap = document.createElement('div'); wrap.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
+      pics.forEach(p => wrap.appendChild(miniBoard(p)));
+      d.appendChild(wrap); card.appendChild(d);
+    });
+    el.appendChild(card);
+  });
+}
