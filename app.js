@@ -4,6 +4,43 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem('gt.' + k)) ?? d; } catch { return d; } },
   set(k, v) { localStorage.setItem('gt.' + k, JSON.stringify(v)); },
 };
+// ---------- 音效（Web Audio 合成，不需音檔）----------
+const sfx = (() => {
+  let ctx = null;
+  const on = () => store.get('sound', true);
+  const ac = () => { if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); return ctx; };
+  const tone = (freq, dur, type = 'sine', vol = .2, delay = 0) => {
+    if (!on()) return;
+    const a = ac(), t = a.currentTime + delay, o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+    o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur);
+  };
+  const knock = (delay = 0) => { // 落子：短促的木頭聲
+    if (!on()) return;
+    const a = ac(), t = a.currentTime + delay, len = .06, buf = a.createBuffer(1, a.sampleRate * len, a.sampleRate), d = buf.getChannelData(0);
+    for (let k = 0; k < d.length; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / d.length, 4);
+    const src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+    src.buffer = buf; f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 1.2; g.gain.value = .9;
+    src.connect(f).connect(g).connect(a.destination); src.start(t);
+    tone(520, .05, 'sine', .12, delay);
+  };
+  return {
+    click: () => tone(880, .04, 'triangle', .08),
+    stone: knock,
+    ok: () => { tone(660, .12, 'sine', .15); tone(990, .18, 'sine', .15, .1); },
+    bad: () => tone(180, .22, 'sawtooth', .08),
+    win: () => [523, 659, 784, 1047].forEach((f, k) => tone(f, .2, 'triangle', .15, k * .12)),
+    lose: () => [392, 330, 262].forEach((f, k) => tone(f, .25, 'triangle', .12, k * .15)),
+    warn: () => { tone(740, .08, 'square', .06); tone(740, .08, 'square', .06, .14); },
+  };
+})();
+document.addEventListener('click', e => { if (e.target.closest('button, nav button, select, input[type=checkbox]')) sfx.click(); }, true);
+const sndBtn = document.getElementById('sndBtn');
+const sndShow = () => { sndBtn.textContent = store.get('sound', true) ? '🔊' : '🔇'; };
+sndBtn.onclick = () => { store.set('sound', !store.get('sound', true)); sndShow(); };
+sndShow();
+
 const CNAME = c => c === BLACK ? '黑' : '白';
 
 document.querySelectorAll('nav button').forEach(btn => btn.onclick = () => {
@@ -137,11 +174,13 @@ $('pzBoard').onclick = e => {
     drawBoard($('pzBoard'), b, { last: i, hints: p.a.filter(x => x !== i), five: findFive(b) || [] });
     let extra = p.a.length > 1 ? `（其他正解：${p.a.filter(x => x !== i).map(moveName).join('、')}）` : '';
     if (p.mine && p.missed) extra += `<br>實戰你下的是 ${p.played >= 0 ? moveName(p.played) : '放棄'}。`;
+    sfx.stone(); sfx.ok();
     $('pzMsg').className = 'msg ok'; $('pzMsg').innerHTML = `✓ 正確 ${moveName(i)} ${extra}`;
   } else {
     if (pz.tries === 0) record(false);
     pz.tries++;
     drawBoard($('pzBoard'), pz.board, { last: p.last, wrong: i });
+    sfx.bad();
     $('pzMsg').className = 'msg bad'; $('pzMsg').textContent = `✗ ${moveName(i)} 不對，再想想（看對手的三和四）`;
   }
 };
@@ -187,11 +226,11 @@ function aiNew() {
   ai.saved = false;
   ai.b = new Array(N * N).fill(0); ai.hist = []; ai.over = false;
   ai.me = +$('aiColor').value;
-  if (ai.me === WHITE) aiPlay(7 * N + 7, BLACK);
+  if (ai.me === WHITE) aiPlay(7 * N + 7, BLACK, true);
   $('aiMsg').textContent = ai.me === BLACK ? '你先手（黑），請下。' : '你執白，輪到你。';
   aiDraw(); aiRecordText();
 }
-function aiPlay(i, c) { ai.b[i] = c; ai.hist.push(i); }
+function aiPlay(i, c, silent) { ai.b[i] = c; ai.hist.push(i); if (!silent) sfx.stone(); }
 function aiDraw(extra = {}) {
   if (!ai.b) return aiNew();
   drawBoard($('aiBoard'), ai.b, { last: ai.hist[ai.hist.length - 1], five: findFive(ai.b) || [], ...extra });
@@ -204,6 +243,7 @@ function aiEnd(iWon) {
   ai.over = true;
   aiSave(iWon ? '勝' : '負');
   const r = store.get('aiRec', { w: 0, l: 0 }); iWon ? r.w++ : r.l++; store.set('aiRec', r); aiRecordText();
+  setTimeout(iWon ? sfx.win : sfx.lose, 150);
   $('aiMsg').textContent = iWon ? '你贏了！' : 'AI 勝。按悔棋看看哪一步沒防到。';
 }
 function coachBefore() {
@@ -214,7 +254,7 @@ function coachBefore() {
   if (winningPoints(ai.b, me).length) return '你有一手成五！';
   if (winningPoints(ai.b, o).length) return '⚠ 對手有四，必須擋。';
   if (killerMoves(ai.b, me).length) return '你有殺著，找找看。';
-  if (killerMoves(ai.b, o).length) { ai.oppThreat = true; return '⚠ 對手下一手有殺著（活四/四三/三三），先化解！'; }
+  if (killerMoves(ai.b, o).length) { ai.oppThreat = true; setTimeout(sfx.warn, 150); return '⚠ 對手下一手有殺著（活四/四三/三三），先化解！'; }
   return '';
 }
 $('aiBoard').onclick = e => {
