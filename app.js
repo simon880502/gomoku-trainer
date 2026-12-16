@@ -12,6 +12,7 @@ document.querySelectorAll('nav button').forEach(btn => btn.onclick = () => {
   if (btn.dataset.tab === 'weak') renderWeak();
   if (btn.dataset.tab === 'puzzle' && !pz.cur) nextPuzzle();
   if (btn.dataset.tab === 'ai') aiDraw();
+  if (btn.dataset.tab === 'log') renderLog();
 });
 
 // 畫棋盤；marks: {last, hints:[], five:[], wrong}
@@ -35,9 +36,14 @@ function drawBoard(cv, b, marks = {}) {
   const pos = i => [o + (i % N) * cell, o + (N - 1 - Math.floor(i / N)) * cell];
   for (let i = 0; i < N * N; i++) if (b[i]) {
     const [x, y] = pos(i);
-    const gr = g.createRadialGradient(x - cell * .15, y - cell * .15, 1, x, y, cell * .46);
-    if (b[i] === BLACK) { gr.addColorStop(0, '#666'); gr.addColorStop(1, '#111'); } else { gr.addColorStop(0, '#fff'); gr.addColorStop(1, '#ccc'); }
-    g.fillStyle = gr; g.beginPath(); g.arc(x, y, cell * .45, 0, 7); g.fill();
+    g.beginPath(); g.arc(x, y, cell * .45, 0, 7);
+    g.fillStyle = b[i] === BLACK ? '#111' : '#fff'; g.fill();
+    if (b[i] === WHITE) { g.strokeStyle = '#111'; g.lineWidth = 1; g.stroke(); }
+  }
+  // 手順數字
+  if (marks.nums) {
+    g.font = `bold ${cell * .4}px sans-serif`;
+    marks.nums.forEach((i, n) => { if (i < 0 || !b[i]) return; const [x, y] = pos(i); g.fillStyle = b[i] === BLACK ? '#fff' : '#111'; g.fillText(n + 1, x, y + 1); });
   }
   const ring = (i, col, r = .2, fill = true) => { const [x, y] = pos(i); g.beginPath(); g.arc(x, y, cell * r, 0, 7); if (fill) { g.fillStyle = col; g.fill(); } else { g.strokeStyle = col; g.lineWidth = 3; g.stroke(); } };
   if (marks.last >= 0) ring(marks.last, '#c8551b', .14);
@@ -166,7 +172,17 @@ function aiChoose(b, c, level) {
   }
   return aiMove(b, c, level);
 }
+// 存一局到本機紀錄
+function aiSave(result) {
+  if (ai.saved || !ai.hist || ai.hist.length < (ai.me === WHITE ? 3 : 2)) return;
+  const log = store.get('aiLog', []);
+  log.unshift({ t: Date.now(), me: ai.me, level: $('aiLevel').value, result, moves: ai.hist.map(moveName) });
+  store.set('aiLog', log.slice(0, 300));
+  ai.saved = true;
+}
 function aiNew() {
+  if (ai.b && !ai.over) aiSave('未完');
+  ai.saved = false;
   ai.b = new Array(N * N).fill(0); ai.hist = []; ai.over = false;
   ai.me = +$('aiColor').value;
   if (ai.me === WHITE) aiPlay(7 * N + 7, BLACK);
@@ -184,6 +200,7 @@ function aiRecordText() {
 }
 function aiEnd(iWon) {
   ai.over = true;
+  aiSave(iWon ? '勝' : '負');
   const r = store.get('aiRec', { w: 0, l: 0 }); iWon ? r.w++ : r.l++; store.set('aiRec', r); aiRecordText();
   $('aiMsg').textContent = iWon ? '你贏了！' : 'AI 勝。按悔棋看看哪一步沒防到。';
 }
@@ -221,11 +238,51 @@ $('aiUndo').onclick = () => {
   if (ai.busy) return;
   const keep = ai.me === WHITE ? 1 : 0;
   do { const i = ai.hist.pop(); ai.b[i] = 0; } while (ai.hist.length > keep && ai.b && (ai.hist.length % 2) !== (ai.me === BLACK ? 0 : 1));
-  ai.over = false; aiDraw(); $('aiMsg').textContent = coachBefore() || '已悔棋，輪到你。';
+  ai.over = false; ai.saved = false; aiDraw(); $('aiMsg').textContent = coachBefore() || '已悔棋，輪到你。';
 };
 $('aiNew').onclick = aiNew;
 $('aiColor').onchange = aiNew;
 
+// ---------- 對戰紀錄 ----------
+const LV = { easy: '簡單', normal: '普通', hard: '困難' };
+const lg = { game: null, step: 0 };
+function renderLog() {
+  $('logView').hidden = true; $('logList').hidden = false;
+  const log = store.get('aiLog', []);
+  if (!log.length) { $('logList').innerHTML = '<div class="card">還沒有紀錄。和 AI 下完一局（或下到一半按新局）就會自動存在這台裝置。</div>'; return; }
+  const by = {}; log.forEach(g => { const k = (g.me === BLACK ? '黑' : '白') + LV[g.level]; by[k] = by[k] || { w: 0, l: 0 }; if (g.result === '勝') by[k].w++; if (g.result === '負') by[k].l++; });
+  const sum = Object.entries(by).map(([k, v]) => `<div class="row"><span>執${k}</span><b>${v.w} 勝 ${v.l} 敗</b></div>`).join('');
+  $('logList').innerHTML = `<div class="card"><h3>對 AI 戰績</h3>${sum}</div>` + log.map((g, n) => {
+    const d = new Date(g.t), ds = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const col = g.result === '勝' ? '#2f7d4a' : g.result === '負' ? '#c8551b' : '#7a6a55';
+    return `<div class="card logItem" data-n="${n}" style="cursor:pointer"><div class="row"><span>${ds} · 執${g.me === BLACK ? '黑' : '白'} · ${LV[g.level]}</span><b style="color:${col}">${g.result}</b></div><small>${g.moves.length} 手 · 點擊回放</small></div>`;
+  }).join('') + '<div class="bar"><button id="logExport">匯出紀錄 (JSON)</button><button id="logClear">清除全部</button></div>';
+  document.querySelectorAll('.logItem').forEach(el => el.onclick = () => openLog(log[+el.dataset.n]));
+  $('logExport').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(log, null, 1)], { type: 'application/json' })); a.download = 'gomoku-ai-log.json'; a.click(); };
+  $('logClear').onclick = () => { if (confirm('確定清除全部對戰紀錄？無法復原。')) { store.set('aiLog', []); renderLog(); } };
+}
+function openLog(g) {
+  lg.game = g; lg.idx = g.moves.map(parseMove); lg.step = lg.idx.length;
+  $('logList').hidden = true; $('logView').hidden = false;
+  $('logTitle').textContent = `執${g.me === BLACK ? '黑' : '白'} · ${LV[g.level]} · ${g.result}`;
+  drawLog();
+}
+function drawLog() {
+  const b = new Array(N * N).fill(0), shown = lg.idx.slice(0, lg.step);
+  shown.forEach((i, k) => { b[i] = k % 2 === 0 ? BLACK : WHITE; });
+  drawBoard($('logBoard'), b, { last: $('logNums').checked ? -1 : shown[shown.length - 1], five: findFive(b) || [], nums: $('logNums').checked ? shown : null });
+  $('logStep').textContent = `${lg.step} / ${lg.idx.length}`;
+}
+const logGo = s => { lg.step = Math.max(0, Math.min(lg.idx.length, s)); drawLog(); };
+$('logFirst').onclick = () => logGo(0);
+$('logPrev').onclick = () => logGo(lg.step - 1);
+$('logNext').onclick = () => logGo(lg.step + 1);
+$('logLast').onclick = () => logGo(lg.idx.length);
+$('logNums').onchange = drawLog;
+$('logBack').onclick = renderLog;
+
 window.addEventListener('resize', () => { if (pz.cur) drawBoard($('pzBoard'), pz.board, { last: pz.cur.last }); aiDraw(); });
 renderWeak();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+// 離開頁面時保存未完對局
+window.addEventListener('pagehide', () => { if (ai.b && !ai.over) aiSave('未完'); });

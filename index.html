@@ -17,6 +17,7 @@
     <button data-tab="weak" class="on">弱點</button>
     <button data-tab="puzzle">練習題</button>
     <button data-tab="ai">AI 對戰</button>
+    <button data-tab="log">紀錄</button>
   </nav>
 </header>
 
@@ -57,6 +58,21 @@
       <button id="aiUndo">悔棋</button>
       <button id="aiNew" class="primary">新局</button>
       <span id="aiRecord"></span>
+    </div>
+  </section>
+
+  <section id="log" class="tab">
+    <div id="logList"></div>
+    <div id="logView" hidden>
+      <p id="logTitle" class="prompt"></p>
+      <canvas id="logBoard" class="board"></canvas>
+      <div class="bar">
+        <button id="logFirst">⏮</button><button id="logPrev">◀</button>
+        <span id="logStep"></span>
+        <button id="logNext">▶</button><button id="logLast">⏭</button>
+        <label><input type="checkbox" id="logNums"> 手順</label>
+        <button id="logBack" class="primary">返回列表</button>
+      </div>
     </div>
   </section>
 </main>
