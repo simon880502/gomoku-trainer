@@ -364,3 +364,86 @@ async function gistSync(silent) {
   return syncing;
 }
 if (store.get('ghToken', '')) gistSync(true);
+
+// ---------- 手機長按放大鏡瞄準 ----------
+// 按住約 0.25 秒出現放大鏡（在手指上方），移動手指對準交叉點，放開即落子；
+// 輕點仍照原本方式落子。手指移出棋盤後放開則取消。
+function attachLoupe(cv) {
+  const SIZE = 150, ZOOM = 2.6;
+  const lp = document.createElement('canvas');
+  lp.className = 'loupe';
+  Object.assign(lp.style, { position: 'fixed', display: 'none', width: SIZE + 'px', height: SIZE + 'px', pointerEvents: 'none', zIndex: 10, borderRadius: '50%', boxShadow: '0 4px 16px #0006' });
+  lp.width = lp.height = SIZE * (window.devicePixelRatio || 1);
+  document.body.appendChild(lp);
+  let timer = null, active = false, target = -1, start = null;
+
+  const snap = (cx, cy) => {
+    const r = cv.getBoundingClientRect(), cell = r.width / (N + 1);
+    const x = Math.round((cx - r.left) / cell - 1), yy = Math.round((cy - r.top) / cell - 1);
+    if (!inside(x, yy)) return null;
+    return { i: (N - 1 - yy) * N + x, px: r.left + (x + 1) * cell, py: r.top + (yy + 1) * cell, cell, r };
+  };
+  const draw = (cx, cy) => {
+    const s = snap(cx, cy);
+    target = s ? s.i : -1;
+    const dpr = window.devicePixelRatio || 1, g = lp.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, lp.width, lp.height);
+    g.save(); g.beginPath(); g.arc(lp.width / 2, lp.height / 2, lp.width / 2 - 2, 0, 7); g.clip();
+    g.fillStyle = '#dcb36a'; g.fillRect(0, 0, lp.width, lp.height);
+    const r = cv.getBoundingClientRect(), k = cv.width / r.width;
+    // 以對準的交叉點（沒有則用手指位置）為中心放大
+    const fx = s ? s.px : cx, fy = s ? s.py : cy;
+    const srcW = (SIZE / ZOOM) * k;
+    g.drawImage(cv, (fx - r.left) * k - srcW / 2, (fy - r.top) * k - srcW / 2, srcW, srcW, 0, 0, lp.width, lp.height);
+    const c = lp.width / 2, ok = s && canPlace(cv, s.i);
+    if (s) {
+      const rad = s.cell * ZOOM * dpr * .45;
+      g.beginPath(); g.arc(c, c, rad, 0, 7);
+      g.strokeStyle = ok ? '#c8551b' : '#888'; g.lineWidth = 3 * dpr; g.stroke();
+    }
+    g.strokeStyle = 'rgba(200,85,27,.9)'; g.lineWidth = 1.5 * dpr;
+    g.beginPath(); g.moveTo(c, 6 * dpr); g.lineTo(c, lp.height - 6 * dpr); g.moveTo(6 * dpr, c); g.lineTo(lp.width - 6 * dpr, c); g.stroke();
+    g.restore();
+    g.beginPath(); g.arc(c, c, lp.width / 2 - 2, 0, 7); g.strokeStyle = '#2b2118'; g.lineWidth = 3 * dpr; g.stroke();
+    if (s) { g.fillStyle = '#2b2118'; g.font = `bold ${14 * dpr}px sans-serif`; g.textAlign = 'center'; g.fillText(moveName(s.i) + (ok ? '' : ' ✗'), c, lp.height - 14 * dpr); }
+    // 放在手指上方；太靠上時改放側邊
+    let lx = cx - SIZE / 2, ly = cy - SIZE - 50;
+    if (ly < 4) { ly = Math.max(4, cy - SIZE / 2); lx = cx < innerWidth / 2 ? cx + 50 : cx - SIZE - 50; }
+    lp.style.left = Math.max(4, Math.min(innerWidth - SIZE - 4, lx)) + 'px';
+    lp.style.top = ly + 'px';
+  };
+  const end = () => { clearTimeout(timer); timer = null; active = false; lp.style.display = 'none'; };
+
+  cv.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) return end();
+    const t = e.touches[0]; start = { x: t.clientX, y: t.clientY };
+    timer = setTimeout(() => {
+      active = true; lp.style.display = 'block'; draw(start.x, start.y);
+      if (navigator.vibrate) navigator.vibrate(10);
+    }, 250);
+  }, { passive: true });
+  cv.addEventListener('touchmove', e => {
+    const t = e.touches[0];
+    if (active) { e.preventDefault(); draw(t.clientX, t.clientY); }
+    else if (timer && Math.hypot(t.clientX - start.x, t.clientY - start.y) > 10) { clearTimeout(timer); timer = null; }
+  }, { passive: false });
+  cv.addEventListener('touchend', e => {
+    if (active) {
+      e.preventDefault(); // 擋掉之後的 click
+      const i = target; end();
+      if (i >= 0 && cv.onclick) {
+        const r = cv.getBoundingClientRect(), cell = r.width / (N + 1);
+        cv.onclick({ clientX: r.left + (i % N + 1) * cell, clientY: r.top + (N - Math.floor(i / N)) * cell });
+      }
+    } else end();
+  }, { passive: false });
+  cv.addEventListener('touchcancel', end);
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+}
+function canPlace(cv, i) {
+  if (cv.id === 'aiBoard') return !ai.b[i] && !ai.over;
+  if (cv.id === 'pzBoard') return !pz.board[i] && !pz.shown;
+  return false;
+}
+attachLoupe($('aiBoard'));
+attachLoupe($('pzBoard'));

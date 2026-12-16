@@ -21,3 +21,5 @@ button.primary{background:var(--acc);color:#fff;border-color:var(--acc)}
 .meter i{display:block;height:100%;background:var(--acc)}
 .row{display:flex;justify-content:space-between;gap:8px}
 small{color:#7a6a55}
+.board{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.loupe{position:fixed;display:none;width:150px;height:150px;pointer-events:none;z-index:10;border-radius:50%;box-shadow:0 4px 16px #0006}
