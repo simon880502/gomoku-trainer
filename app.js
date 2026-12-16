@@ -1,0 +1,231 @@
+// ---------- 共用 ----------
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem('gt.' + k)) ?? d; } catch { return d; } },
+  set(k, v) { localStorage.setItem('gt.' + k, JSON.stringify(v)); },
+};
+const CNAME = c => c === BLACK ? '黑' : '白';
+
+document.querySelectorAll('nav button').forEach(btn => btn.onclick = () => {
+  document.querySelectorAll('nav button, .tab').forEach(e => e.classList.remove('on'));
+  btn.classList.add('on'); $(btn.dataset.tab).classList.add('on');
+  if (btn.dataset.tab === 'weak') renderWeak();
+  if (btn.dataset.tab === 'puzzle' && !pz.cur) nextPuzzle();
+  if (btn.dataset.tab === 'ai') aiDraw();
+});
+
+// 畫棋盤；marks: {last, hints:[], five:[], wrong}
+function drawBoard(cv, b, marks = {}) {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth;
+  if (cv.width !== W * dpr) { cv.width = cv.height = W * dpr; }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const cell = W / (N + 1), o = cell;
+  g.fillStyle = '#dcb36a'; g.fillRect(0, 0, W, W);
+  g.strokeStyle = '#5a4020'; g.lineWidth = 1;
+  for (let k = 0; k < N; k++) {
+    g.beginPath(); g.moveTo(o, o + k * cell); g.lineTo(o + (N - 1) * cell, o + k * cell); g.stroke();
+    g.beginPath(); g.moveTo(o + k * cell, o); g.lineTo(o + k * cell, o + (N - 1) * cell); g.stroke();
+  }
+  g.fillStyle = '#5a4020'; g.font = `${cell * 0.32}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let k = 0; k < N; k++) {
+    g.fillText(String.fromCharCode(97 + k), o + k * cell, o + (N - 1) * cell + cell * 0.6);
+    g.fillText(k + 1, o - cell * 0.62, o + (N - 1 - k) * cell);
+  }
+  for (const [x, y] of [[3, 3], [11, 3], [7, 7], [3, 11], [11, 11]]) { g.beginPath(); g.arc(o + x * cell, o + y * cell, 3, 0, 7); g.fill(); }
+  const pos = i => [o + (i % N) * cell, o + (N - 1 - Math.floor(i / N)) * cell];
+  for (let i = 0; i < N * N; i++) if (b[i]) {
+    const [x, y] = pos(i);
+    const gr = g.createRadialGradient(x - cell * .15, y - cell * .15, 1, x, y, cell * .46);
+    if (b[i] === BLACK) { gr.addColorStop(0, '#666'); gr.addColorStop(1, '#111'); } else { gr.addColorStop(0, '#fff'); gr.addColorStop(1, '#ccc'); }
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, cell * .45, 0, 7); g.fill();
+  }
+  const ring = (i, col, r = .2, fill = true) => { const [x, y] = pos(i); g.beginPath(); g.arc(x, y, cell * r, 0, 7); if (fill) { g.fillStyle = col; g.fill(); } else { g.strokeStyle = col; g.lineWidth = 3; g.stroke(); } };
+  if (marks.last >= 0) ring(marks.last, '#c8551b', .14);
+  (marks.five || []).forEach(i => ring(i, '#c8551b', .46, false));
+  (marks.hints || []).forEach(i => ring(i, 'rgba(47,125,74,.75)', .22));
+  if (marks.wrong >= 0) ring(marks.wrong, 'rgba(200,40,30,.8)', .22);
+}
+
+function boardIndexFromEvent(cv, e) {
+  const r = cv.getBoundingClientRect(), cell = r.width / (N + 1);
+  const x = Math.round((e.clientX - r.left) / cell - 1), y = N - 1 - Math.round((e.clientY - r.top) / cell - 1);
+  return inside(x, y) ? y * N + x : -1;
+}
+
+// ---------- 弱點 ----------
+function renderWeak() {
+  const prog = store.get('prog', {});
+  const S = STATS, r = S.res;
+  const rate = o => { const n = o.win + o.loss + o.draw; return n ? Math.round(o.win / n * 100) : 0; };
+  const T = { win: '一手勝', block: '擋四', attack: '找殺著（活四/四三/三三）', defend: '化解對手殺著' };
+  const mineDefend = PUZZLES.filter(p => p.mine && p.type === 'defend');
+  const done = Object.values(prog).filter(v => v.ok > 0).length;
+  const rows = Object.keys(T).map(t => {
+    const tot = S.total[t] || 0, m = S.miss[t] || 0, pct = tot ? Math.round(m / tot * 100) : 0;
+    return `<div class="row"><span>${T[t]}</span><small>失誤 ${m}/${tot}（${pct}%）</small></div><div class="meter"><i style="width:${pct}%"></i></div>`;
+  }).join('');
+  $('weak').innerHTML = `
+  <div class="card"><h3>戰績（${S.games} 局）</h3>
+    <div class="row"><span>執黑（先手）</span><b>${r.B.win} 勝 ${r.B.loss} 敗 · ${rate(r.B)}%</b></div>
+    <div class="row"><span>執白（後手）</span><b>${r.W.win} 勝 ${r.W.loss} 敗 · ${rate(r.W)}%</b></div>
+  </div>
+  <div class="card"><h3>實戰關鍵局面的失誤率</h3>${rows}
+    <small>從你的棋譜逐手分析：輪到你下時，盤面是否有必勝/必防的手，以及你有沒有下對。</small></div>
+  <div class="card"><h3>診斷</h3>
+    <p>1. <b>執白是最大弱項</b>：勝率 ${rate(r.W)}%，黑 ${rate(r.B)}%。後手要先防守，常在對手做出「活三+四」時才發現。</p>
+    <p>2. <b>輸棋幾乎都是被四三/雙活三殺</b>：你擋四很準，但對手前一兩手做出雙威脅時沒提前破壞。化解殺著的失誤率是 ${(S.total.defend ? Math.round((S.miss.defend || 0) / S.total.defend * 100) : 0)}%。</p>
+    <p>3. <b>有殺著卻沒下</b>：自己能做活四/四三時，錯過率 ${(S.total.attack ? Math.round((S.miss.attack || 0) / S.total.attack * 100) : 0)}%，常把贏棋拖成輸棋。</p>
+    <p>4. <b>${S.giveUps} 局</b>在看到必輸時下到角落（n1、o1、o15）放棄。練到能在更早一步看到威脅。</p>
+    <p>建議順序：「防守：化解對手殺著」→「進攻：找殺著」→ AI 對戰執白，開教練提醒。</p></div>
+  <div class="card"><h3>練習進度</h3><div class="row"><span>已解題</span><b>${done} / ${PUZZLES.length}</b></div>
+    <div class="meter"><i style="width:${done / PUZZLES.length * 100}%;background:#2f7d4a"></i></div>
+    <small>其中來自你實戰、需要化解殺著的題：${mineDefend.length} 題</small></div>`;
+}
+
+// ---------- 練習題 ----------
+const pz = { cur: null, shown: false, tries: 0 };
+const PROMPT = {
+  win: '一手勝：下哪裡成五？',
+  block: '對手有四，擋哪裡？',
+  attack: '有殺著：找出活四、四三或雙活三',
+  defend: '對手下一手有殺著，化解它（衝四爭先也可以，前提是之後仍安全）',
+};
+function pool() {
+  const f = $('pzFilter').value;
+  if (f === 'all') return PUZZLES;
+  if (f === 'focus') return PUZZLES.filter(p => p.type === 'defend' || p.type === 'attack' || (p.mine && p.missed));
+  return PUZZLES.filter(p => p.type === f);
+}
+function nextPuzzle() {
+  const prog = store.get('prog', {}), P = pool();
+  // 依熟練度加權：沒做過、錯過、你實戰失誤的優先
+  const w = p => { const s = prog[p.id] || { ok: 0, bad: 0 }; return (1 + s.bad * 2 + (p.mine && p.missed ? 4 : 0) + (p.mine ? 1 : 0)) / (1 + s.ok * 3); };
+  let tot = P.reduce((a, p) => a + w(p), 0), r = Math.random() * tot, pick = P[0];
+  for (const p of P) { r -= w(p); if (r <= 0) { pick = p; break; } }
+  if (pz.cur && P.length > 1 && pick.id === pz.cur.id) return nextPuzzle();
+  pz.cur = pick; pz.shown = false; pz.tries = 0; pz.board = pick.b.split('').map(Number);
+  const g = GAMES[pick.g];
+  const who = pick.mine ? '你實戰中' + (pick.missed ? '<b style="color:#c8551b">下錯了</b>' : '下對了') : '對手的局面';
+  $('pzPrompt').innerHTML = `${CNAME(pick.c)}方 · ${PROMPT[pick.type]}`;
+  $('pzMsg').className = 'msg'; $('pzMsg').innerHTML = `<small>${g.date} 第 ${pick.k + 1} 手 · ${who}</small>`;
+  updateScore();
+  drawBoard($('pzBoard'), pz.board, { last: pick.last });
+}
+function updateScore() {
+  const prog = store.get('prog', {}); let ok = 0, bad = 0;
+  Object.values(prog).forEach(v => { ok += v.ok; bad += v.bad; });
+  $('pzScore').textContent = `答對 ${ok} · 答錯 ${bad}`;
+}
+function record(ok) {
+  const prog = store.get('prog', {}), s = prog[pz.cur.id] || { ok: 0, bad: 0 };
+  ok ? s.ok++ : s.bad++; prog[pz.cur.id] = s; store.set('prog', prog); updateScore();
+}
+$('pzBoard').onclick = e => {
+  const p = pz.cur; if (!p || pz.shown) return;
+  const i = boardIndexFromEvent($('pzBoard'), e); if (i < 0 || pz.board[i]) return;
+  if (p.a.includes(i)) {
+    if (pz.tries === 0) record(true);
+    pz.shown = true;
+    const b = pz.board.slice(); b[i] = p.c;
+    drawBoard($('pzBoard'), b, { last: i, hints: p.a.filter(x => x !== i), five: findFive(b) || [] });
+    let extra = p.a.length > 1 ? `（其他正解：${p.a.filter(x => x !== i).map(moveName).join('、')}）` : '';
+    if (p.mine && p.missed) extra += `<br>實戰你下的是 ${p.played >= 0 ? moveName(p.played) : '放棄'}。`;
+    $('pzMsg').className = 'msg ok'; $('pzMsg').innerHTML = `✓ 正確 ${moveName(i)} ${extra}`;
+  } else {
+    if (pz.tries === 0) record(false);
+    pz.tries++;
+    drawBoard($('pzBoard'), pz.board, { last: p.last, wrong: i });
+    $('pzMsg').className = 'msg bad'; $('pzMsg').textContent = `✗ ${moveName(i)} 不對，再想想（看對手的三和四）`;
+  }
+};
+$('pzHint').onclick = () => {
+  const p = pz.cur; if (!p) return;
+  const a = p.a[0], x = a % N, y = Math.floor(a / N);
+  $('pzMsg').className = 'msg'; $('pzMsg').textContent = `提示：答案在 ${String.fromCharCode(97 + Math.max(0, x - 1))}–${String.fromCharCode(97 + Math.min(14, x + 1))} 欄、${Math.max(1, y)}–${Math.min(15, y + 2)} 列附近`;
+};
+$('pzShow').onclick = () => {
+  const p = pz.cur; if (!p) return;
+  if (!pz.shown && pz.tries === 0) record(false);
+  pz.shown = true;
+  drawBoard($('pzBoard'), pz.board, { last: p.last, hints: p.a });
+  $('pzMsg').className = 'msg'; $('pzMsg').textContent = `答案：${p.a.map(moveName).join('、')}`;
+};
+$('pzNext').onclick = nextPuzzle;
+$('pzFilter').onchange = nextPuzzle;
+
+// ---------- AI 對戰 ----------
+const ai = { b: null, hist: [], me: WHITE, over: false };
+function aiChoose(b, c, level) {
+  const t = tacticalMove(b, c); if (t >= 0) return t;
+  if (level !== 'easy') {
+    const k = killerMoves(b, c); if (k.length) return k[0];
+    if (killerMoves(b, opp(c)).length) {
+      const d = defenses(b, c);
+      if (d.length) { const rk = rankMoves(b, c); return rk.find(m => d.includes(m.i))?.i ?? d[0]; }
+    }
+  }
+  return aiMove(b, c, level);
+}
+function aiNew() {
+  ai.b = new Array(N * N).fill(0); ai.hist = []; ai.over = false;
+  ai.me = +$('aiColor').value;
+  if (ai.me === WHITE) aiPlay(7 * N + 7, BLACK);
+  $('aiMsg').textContent = ai.me === BLACK ? '你先手（黑），請下。' : '你執白，輪到你。';
+  aiDraw(); aiRecordText();
+}
+function aiPlay(i, c) { ai.b[i] = c; ai.hist.push(i); }
+function aiDraw(extra = {}) {
+  if (!ai.b) return aiNew();
+  drawBoard($('aiBoard'), ai.b, { last: ai.hist[ai.hist.length - 1], five: findFive(ai.b) || [], ...extra });
+}
+function aiRecordText() {
+  const r = store.get('aiRec', { w: 0, l: 0 });
+  $('aiRecord').textContent = `對 AI：${r.w} 勝 ${r.l} 敗`;
+}
+function aiEnd(iWon) {
+  ai.over = true;
+  const r = store.get('aiRec', { w: 0, l: 0 }); iWon ? r.w++ : r.l++; store.set('aiRec', r); aiRecordText();
+  $('aiMsg').textContent = iWon ? '你贏了！' : 'AI 勝。按悔棋看看哪一步沒防到。';
+}
+function coachBefore() {
+  // 輪到你下之前：提醒威脅
+  if (!$('aiCoach').checked) return '';
+  const me = ai.me, o = opp(me);
+  if (winningPoints(ai.b, me).length) return '你有一手成五！';
+  if (winningPoints(ai.b, o).length) return '⚠ 對手有四，必須擋。';
+  if (killerMoves(ai.b, me).length) return '你有殺著，找找看。';
+  if (killerMoves(ai.b, o).length) return '⚠ 對手下一手有殺著（活四/四三/三三），先化解！';
+  return '';
+}
+$('aiBoard').onclick = e => {
+  if (ai.over || ai.busy) return;
+  const i = boardIndexFromEvent($('aiBoard'), e); if (i < 0 || ai.b[i]) return;
+  const me = ai.me, o = opp(me);
+  const needDefend = $('aiCoach').checked && !winningPoints(ai.b, me).length && killerMoves(ai.b, o).length;
+  const defOk = needDefend ? defenses(ai.b, me).includes(i) : true;
+  aiPlay(i, me);
+  if (makesFive(ai.b, i, me)) { aiDraw(); return aiEnd(true); }
+  ai.busy = true; aiDraw();
+  $('aiMsg').textContent = defOk ? 'AI 思考中…' : '✗ 這手沒化解對手殺著，可以悔棋重下。';
+  setTimeout(() => {
+    const m = aiChoose(ai.b, o, $('aiLevel').value);
+    aiPlay(m, o); ai.busy = false;
+    if (makesFive(ai.b, m, o)) { aiDraw(); return aiEnd(false); }
+    aiDraw();
+    const tip = coachBefore();
+    if (defOk || !needDefend) $('aiMsg').textContent = tip || `AI 下 ${moveName(m)}，輪到你。`;
+    else $('aiMsg').textContent += ' ' + tip;
+  }, 30);
+};
+$('aiUndo').onclick = () => {
+  if (ai.busy) return;
+  const keep = ai.me === WHITE ? 1 : 0;
+  do { const i = ai.hist.pop(); ai.b[i] = 0; } while (ai.hist.length > keep && ai.b && (ai.hist.length % 2) !== (ai.me === BLACK ? 0 : 1));
+  ai.over = false; aiDraw(); $('aiMsg').textContent = coachBefore() || '已悔棋，輪到你。';
+};
+$('aiNew').onclick = aiNew;
+$('aiColor').onchange = aiNew;
+
+window.addEventListener('resize', () => { if (pz.cur) drawBoard($('pzBoard'), pz.board, { last: pz.cur.last }); aiDraw(); });
+renderWeak();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

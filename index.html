@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>五子棋特訓</title>
+<meta name="theme-color" content="#2b2118">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>五子棋特訓</h1>
+  <nav>
+    <button data-tab="weak" class="on">弱點</button>
+    <button data-tab="puzzle">練習題</button>
+    <button data-tab="ai">AI 對戰</button>
+  </nav>
+</header>
+
+<main>
+  <section id="weak" class="tab on"></section>
+
+  <section id="puzzle" class="tab">
+    <div class="bar">
+      <select id="pzFilter">
+        <option value="focus">弱點特訓（先練失誤）</option>
+        <option value="defend">防守：化解對手殺著</option>
+        <option value="attack">進攻：找殺著</option>
+        <option value="block">擋四</option>
+        <option value="win">一手勝</option>
+        <option value="all">全部</option>
+      </select>
+      <span id="pzScore"></span>
+    </div>
+    <p id="pzPrompt" class="prompt"></p>
+    <canvas id="pzBoard" class="board"></canvas>
+    <p id="pzMsg" class="msg"></p>
+    <div class="bar">
+      <button id="pzHint">提示</button>
+      <button id="pzShow">看答案</button>
+      <button id="pzNext" class="primary">下一題</button>
+    </div>
+  </section>
+
+  <section id="ai" class="tab">
+    <div class="bar">
+      <select id="aiColor"><option value="2">我執白（弱項）</option><option value="1">我執黑</option></select>
+      <select id="aiLevel"><option value="easy">簡單</option><option value="normal" selected>普通</option><option value="hard">困難</option></select>
+      <label><input type="checkbox" id="aiCoach" checked> 教練提醒</label>
+    </div>
+    <p id="aiMsg" class="prompt"></p>
+    <canvas id="aiBoard" class="board"></canvas>
+    <div class="bar">
+      <button id="aiUndo">悔棋</button>
+      <button id="aiNew" class="primary">新局</button>
+      <span id="aiRecord"></span>
+    </div>
+  </section>
+</main>
+
+<script src="games.js"></script>
+<script src="data.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
