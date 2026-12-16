@@ -41,16 +41,33 @@ const sndShow = () => { sndBtn.textContent = store.get('sound', true) ? '🔊' :
 sndBtn.onclick = () => { store.set('sound', !store.get('sound', true)); sndShow(); };
 sndShow();
 
+// ---------- 配色主題 ----------
+const THEMES = {
+  light: { name: '亮色', board: '#dcb36a', line: '#5a4020', black: '#111', white: '#fff', bEdge: null, wEdge: '#111', mark: '#c8551b', hint: 'rgba(47,125,74,.8)', wrong: 'rgba(200,40,30,.85)', meta: '#2b2118' },
+  dark: { name: '深色', board: '#3b3226', line: '#9c8866', black: '#050505', white: '#e6e1d8', bEdge: '#8a7c66', wEdge: '#000', mark: '#ff8a4c', hint: 'rgba(92,196,138,.9)', wrong: 'rgba(255,95,85,.9)', meta: '#0d0b09' },
+  eink: { name: '閱讀器', board: '#fff', line: '#000', black: '#000', white: '#fff', bEdge: null, wEdge: '#000', mark: '#000', hint: '#000', wrong: '#000', meta: '#ffffff', eink: true },
+};
+const theme = () => THEMES[store.get('theme', 'light')] || THEMES.light;
+function applyTheme(k) {
+  if (k) store.set('theme', k);
+  const t = store.get('theme', 'light');
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name=theme-color]').content = THEMES[t].meta;
+  document.querySelectorAll('.themes button').forEach(b => b.classList.toggle('on', b.dataset.theme === t));
+}
+applyTheme();
+
 const CNAME = c => c === BLACK ? '黑' : '白';
 
-document.querySelectorAll('nav button').forEach(btn => btn.onclick = () => {
-  document.querySelectorAll('nav button, .tab').forEach(e => e.classList.remove('on'));
+document.querySelectorAll('nav button, #setBtn').forEach(btn => btn.onclick = () => {
+  document.querySelectorAll('nav button, #setBtn, .tab').forEach(e => e.classList.remove('on'));
   btn.classList.add('on'); $(btn.dataset.tab).classList.add('on');
   if (btn.dataset.tab === 'weak') renderWeak();
   if (btn.dataset.tab === 'puzzle' && !pz.cur) nextPuzzle();
   if (btn.dataset.tab === 'ai') aiDraw();
   if (btn.dataset.tab === 'log') renderLog();
   if (btn.dataset.tab === 'terms') renderTerms();
+  if (btn.dataset.tab === 'settings') renderSettings();
 });
 
 // 畫棋盤；marks: {last, hints:[], five:[], wrong}
@@ -59,13 +76,14 @@ function drawBoard(cv, b, marks = {}) {
   if (cv.width !== W * dpr) { cv.width = cv.height = W * dpr; }
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
   const cell = W / (N + 1), o = cell;
-  g.fillStyle = '#dcb36a'; g.fillRect(0, 0, W, W);
-  g.strokeStyle = '#5a4020'; g.lineWidth = 1;
+  const T = theme(), lw = T.eink ? 1.5 : 1;
+  g.fillStyle = T.board; g.fillRect(0, 0, W, W);
+  g.strokeStyle = T.line; g.lineWidth = lw;
   for (let k = 0; k < N; k++) {
     g.beginPath(); g.moveTo(o, o + k * cell); g.lineTo(o + (N - 1) * cell, o + k * cell); g.stroke();
     g.beginPath(); g.moveTo(o + k * cell, o); g.lineTo(o + k * cell, o + (N - 1) * cell); g.stroke();
   }
-  g.fillStyle = '#5a4020'; g.font = `${cell * 0.32}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = T.line; g.font = `${T.eink ? 'bold ' : ''}${cell * 0.32}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
   for (let k = 0; k < N; k++) {
     g.fillText(String.fromCharCode(97 + k), o + k * cell, o + (N - 1) * cell + cell * 0.6);
     g.fillText(k + 1, o - cell * 0.62, o + (N - 1 - k) * cell);
@@ -75,19 +93,29 @@ function drawBoard(cv, b, marks = {}) {
   for (let i = 0; i < N * N; i++) if (b[i]) {
     const [x, y] = pos(i);
     g.beginPath(); g.arc(x, y, cell * .45, 0, 7);
-    g.fillStyle = b[i] === BLACK ? '#111' : '#fff'; g.fill();
-    if (b[i] === WHITE) { g.strokeStyle = '#111'; g.lineWidth = 1; g.stroke(); }
+    g.fillStyle = b[i] === BLACK ? T.black : T.white; g.fill();
+    const edge = b[i] === BLACK ? T.bEdge : T.wEdge;
+    if (edge) { g.strokeStyle = edge; g.lineWidth = T.eink ? 2 : 1; g.stroke(); }
   }
   // 手順數字
   if (marks.nums) {
     g.font = `bold ${cell * .4}px sans-serif`;
-    marks.nums.forEach((i, n) => { if (i < 0 || !b[i]) return; const [x, y] = pos(i); g.fillStyle = b[i] === BLACK ? '#fff' : '#111'; g.fillText(n + 1, x, y + 1); });
+    marks.nums.forEach((i, n) => { if (i < 0 || !b[i]) return; const [x, y] = pos(i); g.fillStyle = b[i] === BLACK ? T.white : T.black; g.fillText(n + 1, x, y + 1); });
   }
   const ring = (i, col, r = .2, fill = true) => { const [x, y] = pos(i); g.beginPath(); g.arc(x, y, cell * r, 0, 7); if (fill) { g.fillStyle = col; g.fill(); } else { g.strokeStyle = col; g.lineWidth = 3; g.stroke(); } };
-  if (marks.last >= 0) ring(marks.last, '#c8551b', .14);
-  (marks.five || []).forEach(i => ring(i, '#c8551b', .46, false));
-  (marks.hints || []).forEach(i => ring(i, 'rgba(47,125,74,.75)', .22));
-  if (marks.wrong >= 0) ring(marks.wrong, 'rgba(200,40,30,.8)', .22);
+  if (T.eink) {
+    // 電子紙：不靠顏色區分，改用形狀（最後一手＝反色方塊、提示＝空心粗圈、錯誤＝叉）
+    if (marks.last >= 0) { const [x, y] = pos(marks.last), r = cell * .13; g.fillStyle = b[marks.last] === BLACK ? '#fff' : '#000'; g.fillRect(x - r, y - r, r * 2, r * 2); }
+    g.lineWidth = 3;
+    (marks.five || []).forEach(i => { const [x, y] = pos(i); g.strokeStyle = b[i] === BLACK ? '#fff' : '#000'; g.beginPath(); g.arc(x, y, cell * .3, 0, 7); g.stroke(); });
+    (marks.hints || []).forEach(i => { const [x, y] = pos(i); g.strokeStyle = '#000'; g.beginPath(); g.arc(x, y, cell * .3, 0, 7); g.stroke(); g.beginPath(); g.arc(x, y, cell * .08, 0, 7); g.fillStyle = '#000'; g.fill(); });
+    if (marks.wrong >= 0) { const [x, y] = pos(marks.wrong), r = cell * .28; g.strokeStyle = '#000'; g.beginPath(); g.moveTo(x - r, y - r); g.lineTo(x + r, y + r); g.moveTo(x + r, y - r); g.lineTo(x - r, y + r); g.stroke(); }
+  } else {
+    if (marks.last >= 0) ring(marks.last, T.mark, .14);
+    (marks.five || []).forEach(i => ring(i, T.mark, .46, false));
+    (marks.hints || []).forEach(i => ring(i, T.hint, .22));
+    if (marks.wrong >= 0) ring(marks.wrong, T.wrong, .22);
+  }
 }
 
 function boardIndexFromEvent(cv, e) {
@@ -122,7 +150,7 @@ function renderWeak() {
     <p>4. <b>${S.giveUps} 局</b>在看到必輸時下到角落（n1、o1、o15）放棄。練到能在更早一步看到威脅。</p>
     <p>建議順序：「防守：化解對手殺著」→「進攻：找殺著」→ AI 對戰執白，開教練提醒。</p></div>
   <div class="card"><h3>練習進度</h3><div class="row"><span>已解題</span><b>${done} / ${PUZZLES.length}</b></div>
-    <div class="meter"><i style="width:${done / PUZZLES.length * 100}%;background:#2f7d4a"></i></div>
+    <div class="meter"><i class="good" style="width:${done / PUZZLES.length * 100}%"></i></div>
     <small>其中來自你實戰、需要化解殺著的題：${mineDefend.length} 題</small></div>`;
 }
 
@@ -149,7 +177,7 @@ function nextPuzzle() {
   if (pz.cur && P.length > 1 && pick.id === pz.cur.id) return nextPuzzle();
   pz.cur = pick; pz.shown = false; pz.tries = 0; pz.board = pick.b.split('').map(Number);
   const g = GAMES[pick.g];
-  const who = pick.mine ? '你實戰中' + (pick.missed ? '<b style="color:#c8551b">下錯了</b>' : '下對了') : '對手的局面';
+  const who = pick.mine ? '你實戰中' + (pick.missed ? '<b class="c-acc">下錯了</b>' : '下對了') : '對手的局面';
   $('pzPrompt').innerHTML = `${CNAME(pick.c)}方 · ${PROMPT[pick.type]}`;
   $('pzMsg').className = 'msg'; $('pzMsg').innerHTML = `<small>${g.date} 第 ${pick.k + 1} 手 · ${who}</small>`;
   updateScore();
@@ -298,7 +326,7 @@ function renderLog() {
   const sum = Object.entries(by).map(([k, v]) => `<div class="row"><span>執${k}</span><b>${v.w} 勝 ${v.l} 敗</b></div>`).join('');
   $('logList').innerHTML = syncCard() + `<div class="card"><h3>對 AI 戰績</h3>${sum}</div>` + log.map((g, n) => {
     const d = new Date(g.t), ds = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    const col = g.result === '勝' ? '#2f7d4a' : g.result === '負' ? '#c8551b' : '#7a6a55';
+    const col = g.result === '勝' ? 'var(--ok)' : g.result === '負' ? 'var(--acc)' : 'var(--muted)';
     return `<div class="card logItem" data-n="${n}" style="cursor:pointer"><div class="row"><span>${ds} · 執${g.me === BLACK ? '黑' : '白'} · ${LV[g.level]}</span><b style="color:${col}">${g.result}</b></div><small>${g.moves.length} 手 · 點擊回放</small></div>`;
   }).join('') + '<div class="bar"><button id="logExport">匯出紀錄 (JSON)</button><button id="logClear">清除全部</button></div>';
   document.querySelectorAll('.logItem').forEach(el => el.onclick = () => openLog(log[+el.dataset.n]));
@@ -340,7 +368,7 @@ function syncCard() {
   const lastTxt = last ? new Date(last).toLocaleString() : '尚未同步';
   if (!tok) return `<div class="card"><h3>雲端同步（GitHub Gist）</h3>
     <p><small>貼上只勾 <b>gist</b> 權限的 classic token（github.com/settings/tokens/new?scopes=gist），紀錄會存成私密 gist，多台裝置共用。token 只存在這台裝置；裝置遺失請到 github.com/settings/tokens 撤銷。</small></p>
-    <div class="bar"><input id="ghTok" type="password" placeholder="ghp_…" autocomplete="off" style="flex:1;padding:8px;border-radius:8px;border:1px solid #b9a98c">
+    <div class="bar"><input id="ghTok" type="password" placeholder="ghp_…" autocomplete="off" style="flex:1">
     <button id="ghSave" class="primary">連結並同步</button></div><p id="syncMsg" class="msg"></p></div>`;
   return `<div class="card"><h3>雲端同步（GitHub Gist）</h3>
     <div class="row"><span>上次同步</span><small id="syncAt">${lastTxt}</small></div>
@@ -432,7 +460,8 @@ function attachLoupe(cv) {
     const dpr = window.devicePixelRatio || 1, g = lp.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, lp.width, lp.height);
     g.save(); g.beginPath(); g.arc(lp.width / 2, lp.height / 2, lp.width / 2 - 2, 0, 7); g.clip();
-    g.fillStyle = '#dcb36a'; g.fillRect(0, 0, lp.width, lp.height);
+    const T = theme();
+    g.fillStyle = T.board; g.fillRect(0, 0, lp.width, lp.height);
     const r = cv.getBoundingClientRect(), k = cv.width / r.width;
     // 以對準的交叉點（沒有則用手指位置）為中心放大
     const fx = s ? s.px : cx, fy = s ? s.py : cy;
@@ -442,13 +471,13 @@ function attachLoupe(cv) {
     if (s) {
       const rad = s.cell * ZOOM * dpr * .45;
       g.beginPath(); g.arc(c, c, rad, 0, 7);
-      g.strokeStyle = ok ? '#c8551b' : '#888'; g.lineWidth = 3 * dpr; g.stroke();
+      g.strokeStyle = ok ? T.mark : '#888'; g.lineWidth = 3 * dpr; g.stroke();
     }
-    g.strokeStyle = 'rgba(200,85,27,.9)'; g.lineWidth = 1.5 * dpr;
+    g.strokeStyle = T.mark; g.lineWidth = (T.eink ? 2 : 1.5) * dpr;
     g.beginPath(); g.moveTo(c, 6 * dpr); g.lineTo(c, lp.height - 6 * dpr); g.moveTo(6 * dpr, c); g.lineTo(lp.width - 6 * dpr, c); g.stroke();
     g.restore();
-    g.beginPath(); g.arc(c, c, lp.width / 2 - 2, 0, 7); g.strokeStyle = '#2b2118'; g.lineWidth = 3 * dpr; g.stroke();
-    if (s) { g.fillStyle = '#2b2118'; g.font = `bold ${14 * dpr}px sans-serif`; g.textAlign = 'center'; g.fillText(moveName(s.i) + (ok ? '' : ' ✗'), c, lp.height - 14 * dpr); }
+    g.beginPath(); g.arc(c, c, lp.width / 2 - 2, 0, 7); g.strokeStyle = T.eink ? '#000' : T.line; g.lineWidth = 3 * dpr; g.stroke();
+    if (s) { g.fillStyle = T.eink ? '#000' : T.line; g.font = `bold ${14 * dpr}px sans-serif`; g.textAlign = 'center'; g.fillText(moveName(s.i) + (ok ? '' : ' ✗'), c, lp.height - 14 * dpr); }
     // 放在手指上方；太靠上時改放側邊
     let lx = cx - SIZE / 2, ly = cy - SIZE - 40;
     if (ly < 4) { ly = Math.max(4, cy - SIZE / 2); lx = cx < innerWidth / 2 ? cx + 50 : cx - SIZE - 50; }
@@ -529,20 +558,21 @@ function miniBoard(rows) {
   const cv = document.createElement('canvas'), dpr = window.devicePixelRatio || 1;
   cv.width = (W * c + 8) * dpr; cv.height = (H * c + 8) * dpr; cv.style.width = (W * c + 8) + 'px'; cv.style.height = (H * c + 8) + 'px';
   const g = cv.getContext('2d'); g.scale(dpr, dpr);
-  g.fillStyle = '#dcb36a'; g.fillRect(0, 0, W * c + 8, H * c + 8);
-  g.strokeStyle = '#5a4020';
+  const T = theme();
+  g.fillStyle = T.board; g.fillRect(0, 0, W * c + 8, H * c + 8);
+  g.strokeStyle = T.line; g.lineWidth = T.eink ? 1.5 : 1;
   for (let y = 0; y < H; y++) { g.beginPath(); g.moveTo(4, 4 + y * c + c / 2); g.lineTo(4 + W * c, 4 + y * c + c / 2); g.stroke(); }
   for (let x = 0; x < W; x++) { g.beginPath(); g.moveTo(4 + x * c + c / 2, 4); g.lineTo(4 + x * c + c / 2, 4 + H * c); g.stroke(); }
   rows.forEach((r, y) => [...r].forEach((ch, x) => {
     const px = 4 + x * c + c / 2, py = 4 + y * c + c / 2;
-    if (ch === 'X' || ch === 'O') { g.beginPath(); g.arc(px, py, c * .42, 0, 7); g.fillStyle = ch === 'X' ? '#111' : '#fff'; g.fill(); if (ch === 'O') { g.strokeStyle = '#111'; g.stroke(); g.strokeStyle = '#5a4020'; } }
-    if (ch === '*') { g.beginPath(); g.arc(px, py, c * .22, 0, 7); g.fillStyle = 'rgba(200,85,27,.85)'; g.fill(); }
+    if (ch === 'X' || ch === 'O') { g.beginPath(); g.arc(px, py, c * .42, 0, 7); g.fillStyle = ch === 'X' ? T.black : T.white; g.fill(); const e = ch === 'X' ? T.bEdge : T.wEdge; if (e) { g.strokeStyle = e; g.lineWidth = T.eink ? 2 : 1; g.stroke(); g.strokeStyle = T.line; g.lineWidth = T.eink ? 1.5 : 1; } }
+    if (ch === '*') { g.beginPath(); g.arc(px, py, c * .22, 0, 7); if (T.eink) { g.lineWidth = 3; g.strokeStyle = '#000'; g.stroke(); g.lineWidth = 1.5; } else { g.fillStyle = T.mark; g.fill(); } }
   }));
   return cv;
 }
 function renderTerms() {
   const el = $('terms'); if (el.dataset.done) return; el.dataset.done = 1;
-  el.innerHTML = '<div class="card"><small>圖例：黑子、白子，<b style="color:#c8551b">橘點</b>＝關鍵點（該下或該擋的地方）。</small></div>';
+  el.innerHTML = `<div class="card"><small>圖例：黑子、白子，${theme().eink ? '<b>空心粗圈</b>' : '<b class="c-acc">橘點</b>'}＝關鍵點（該下或該擋的地方）。</small></div>`;
   TERMS.forEach(([sec, items]) => {
     const card = document.createElement('div'); card.className = 'card';
     card.innerHTML = `<h3>${sec}</h3>`;
@@ -571,3 +601,20 @@ document.addEventListener('touchend', e => {
   if (now - lastTouchEnd < 350 && !e.target.closest('input, select, textarea')) e.preventDefault();
   lastTouchEnd = now;
 }, { passive: false });
+
+// ---------- 設定 ----------
+function renderSettings() {
+  const t = store.get('theme', 'light');
+  $('settings').innerHTML = `<div class="card"><h3>配色</h3><div class="themes">${Object.entries(THEMES).map(([k, v]) =>
+    `<button data-theme="${k}" class="${k === t ? 'on' : ''}"><span class="swatch" style="background:${v.board};${k === 'dark' ? '' : ''}"></span>${v.name}</button>`).join('')}</div>
+    <p><small>閱讀器模式給電子紙閱讀器（Kindle、Kobo、Boox 等）用：純黑白、粗線、無陰影，最後一手、提示、錯誤改用形狀標示，不靠顏色。</small></p></div>
+    <div class="card"><h3>音效</h3><div class="bar"><button id="sndSet">${store.get('sound', true) ? '🔊 開' : '🔇 關'}</button></div></div>`;
+  document.querySelectorAll('.themes button').forEach(b => b.onclick = () => { applyTheme(b.dataset.theme); redrawAll(); });
+  $('sndSet').onclick = () => { store.set('sound', !store.get('sound', true)); sndShow(); renderSettings(); };
+}
+function redrawAll() {
+  if (pz.cur) drawBoard($('pzBoard'), pz.board, { last: pz.cur.last });
+  if (ai.b) aiDraw();
+  if (lg.idx) drawLog();
+  const te = $('terms'); delete te.dataset.done; te.innerHTML = ''; if (te.classList.contains('on')) renderTerms();
+}
