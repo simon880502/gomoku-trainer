@@ -369,7 +369,7 @@ if (store.get('ghToken', '')) gistSync(true);
 // 按住約 0.25 秒出現放大鏡（在手指上方），移動手指對準交叉點，放開即落子；
 // 輕點仍照原本方式落子。手指移出棋盤後放開則取消。
 function attachLoupe(cv) {
-  const SIZE = 150, ZOOM = 2.6;
+  const SIZE = 110, ZOOM = 1.6;
   const lp = document.createElement('canvas');
   lp.className = 'loupe';
   Object.assign(lp.style, { position: 'fixed', display: 'none', width: SIZE + 'px', height: SIZE + 'px', pointerEvents: 'none', zIndex: 10, borderRadius: '50%', boxShadow: '0 4px 16px #0006' });
@@ -407,7 +407,7 @@ function attachLoupe(cv) {
     g.beginPath(); g.arc(c, c, lp.width / 2 - 2, 0, 7); g.strokeStyle = '#2b2118'; g.lineWidth = 3 * dpr; g.stroke();
     if (s) { g.fillStyle = '#2b2118'; g.font = `bold ${14 * dpr}px sans-serif`; g.textAlign = 'center'; g.fillText(moveName(s.i) + (ok ? '' : ' ✗'), c, lp.height - 14 * dpr); }
     // 放在手指上方；太靠上時改放側邊
-    let lx = cx - SIZE / 2, ly = cy - SIZE - 50;
+    let lx = cx - SIZE / 2, ly = cy - SIZE - 40;
     if (ly < 4) { ly = Math.max(4, cy - SIZE / 2); lx = cx < innerWidth / 2 ? cx + 50 : cx - SIZE - 50; }
     lp.style.left = Math.max(4, Math.min(innerWidth - SIZE - 4, lx)) + 'px';
     lp.style.top = ly + 'px';
