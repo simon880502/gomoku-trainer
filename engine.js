@@ -66,60 +66,87 @@ function winningPoints(b, c) {
   return out;
 }
 
+// 經過 i 的四條線上、距離 4 以內的點（不含 i）
+const LINE_CACHE = [];
+function linePoints(i) {
+  if (LINE_CACHE[i]) return LINE_CACHE[i];
+  const x = i % N, y = Math.floor(i / N), out = [];
+  for (const [dx, dy] of DIRS) for (let s = -4; s <= 4; s++) {
+    if (!s) continue;
+    const a = x + dx * s, b2 = y + dy * s;
+    if (inside(a, b2)) out.push(b2 * N + a);
+  }
+  return (LINE_CACHE[i] = out);
+}
+// i 落子後，在經過 i 的線上新出現的成五點
+function winsNear(b, i, c) {
+  const out = [];
+  for (const j of linePoints(i)) if (!b[j] && makesFive(b, j, c)) out.push(j);
+  return out;
+}
 // 下在 i 之後會有 >=2 個成五點（活四或雙四）
 function makesDoubleFour(b, i, c) {
+  if (b[i]) return false;
   b[i] = c;
-  const n = winningPoints(b, c).length;
+  let n = 0;
+  for (const j of linePoints(i)) if (!b[j] && makesFive(b, j, c) && ++n >= 2) break;
   b[i] = 0;
   return n >= 2;
 }
-
-// 下在 i 之後：一個四 + 對手擋完後仍能做活四 => 四三或類似必勝
+// 下在 i 之後：一個四 + 對手擋完後仍能做活四（四三）
 function makesFourThree(b, i, c) {
+  if (b[i]) return false;
   b[i] = c;
   let ok = false;
-  const w = winningPoints(b, c);
+  const w = winsNear(b, i, c);
   if (w.length === 1) {
     b[w[0]] = opp(c);
-    // 對手擋的同時不能自己成五
-    if (!makesFive(b, w[0], opp(c)) || true) {
-      for (const j of candidates(b, 1)) if (makesDoubleFour(b, j, c)) { ok = true; break; }
-    }
+    for (const j of linePoints(i)) if (!b[j] && makesDoubleFour(b, j, c)) { ok = true; break; }
     b[w[0]] = 0;
   }
   b[i] = 0;
   return ok;
 }
-// 純三三：下完後無四，但有兩個不同的活四點方向（用「下一手能做活四的點數>=2 且不同線」近似）
+// 三三：下完後沒有四，但兩條不同的線都能再做出活四
 function makesDoubleThree(b, i, c) {
+  if (b[i]) return false;
   b[i] = c;
-  let pts = [];
-  if (!winningPoints(b, c).length) for (const j of candidates(b, 1)) if (makesDoubleFour(b, j, c)) pts.push(j);
+  const dirs = new Set();
+  if (!winsNear(b, i, c).length) {
+    const x = i % N, y = Math.floor(i / N);
+    for (const j of linePoints(i)) {
+      if (b[j] || !makesDoubleFour(b, j, c)) continue;
+      const dx = Math.sign(j % N - x), dy = Math.sign(Math.floor(j / N) - y);
+      dirs.add(DIRS.findIndex(([p, q]) => (p === dx && q === dy) || (p === -dx && q === -dy)));
+      if (dirs.size >= 2) break;
+    }
+  }
   b[i] = 0;
-  if (pts.length < 2) return false;
-  // 不同線：至少兩點不在同一條經過 i 的直線上
-  const x = i % N, y = Math.floor(i / N);
-  const dirOf = j => { const dx = Math.sign(j % N - x), dy = Math.sign(Math.floor(j / N) - y); return DIRS.findIndex(([a, b2]) => (a === dx && b2 === dy) || (a === -dx && b2 === -dy)); };
-  return new Set(pts.map(dirOf)).size >= 2;
+  return dirs.size >= 2;
 }
+const isKiller = (b, i, c) => makesDoubleFour(b, i, c) || makesFourThree(b, i, c) || makesDoubleThree(b, i, c);
 // 必勝手（活四/雙四/四三/三三）
 function killerMoves(b, c) {
-  return candidates(b, 2).filter(i => makesDoubleFour(b, i, c) || makesFourThree(b, i, c) || makesDoubleThree(b, i, c));
+  return candidates(b, 2).filter(i => isKiller(b, i, c));
 }
-// 對手有必勝手時，哪些應手能化解
+// 對手有必勝手時，哪些應手能化解（只看對手殺著所在線上的點，加上自己衝四的點）
 function defenses(b, c) {
-  const o = opp(c), out = [];
-  for (const m of candidates(b, 2)) {
+  const o = opp(c), kills = killerMoves(b, o);
+  if (!kills.length) return [];
+  const cand = new Set();
+  kills.forEach(k => { cand.add(k); linePoints(k).forEach(j => { if (!b[j]) cand.add(j); }); });
+  candidates(b, 2).forEach(j => { b[j] = c; if (winsNear(b, j, c).length) cand.add(j); b[j] = 0; });
+  const out = [];
+  for (const m of cand) {
     b[m] = c;
     let safe;
-    if (winningPoints(b, c).length >= 2) safe = true;
-    else if (winningPoints(b, c).length === 1) safe = true; // 先手衝四也算爭取時間，這裡簡化：之後仍會檢查
-    else safe = !killerMoves(b, o).length;
-    if (safe && winningPoints(b, c).length === 1) {
-      const blk = winningPoints(b, c)[0]; b[blk] = o;
+    const w = winsNear(b, m, c);
+    if (w.length >= 2) safe = true;
+    else if (w.length === 1) {
+      b[w[0]] = o;
       safe = !winningPoints(b, o).length && !killerMoves(b, o).length;
-      b[blk] = 0;
-    }
+      b[w[0]] = 0;
+    } else safe = !killerMoves(b, o).length;
     b[m] = 0;
     if (safe) out.push(m);
   }

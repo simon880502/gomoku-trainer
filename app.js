@@ -207,33 +207,35 @@ function aiEnd(iWon) {
 }
 function coachBefore() {
   // 輪到你下之前：提醒威脅
+  ai.oppThreat = false;
   if (!$('aiCoach').checked) return '';
   const me = ai.me, o = opp(me);
   if (winningPoints(ai.b, me).length) return '你有一手成五！';
   if (winningPoints(ai.b, o).length) return '⚠ 對手有四，必須擋。';
   if (killerMoves(ai.b, me).length) return '你有殺著，找找看。';
-  if (killerMoves(ai.b, o).length) return '⚠ 對手下一手有殺著（活四/四三/三三），先化解！';
+  if (killerMoves(ai.b, o).length) { ai.oppThreat = true; return '⚠ 對手下一手有殺著（活四/四三/三三），先化解！'; }
   return '';
 }
 $('aiBoard').onclick = e => {
   if (ai.over || ai.busy) return;
   const i = boardIndexFromEvent($('aiBoard'), e); if (i < 0 || ai.b[i]) return;
   const me = ai.me, o = opp(me);
-  const needDefend = $('aiCoach').checked && !winningPoints(ai.b, me).length && killerMoves(ai.b, o).length;
-  const defOk = needDefend ? defenses(ai.b, me).includes(i) : true;
+  // 先畫出你的子，重的計算放到下一個畫面之後，避免手機卡頓
+  const needDefend = $('aiCoach').checked && ai.oppThreat;
   aiPlay(i, me);
   if (makesFive(ai.b, i, me)) { aiDraw(); return aiEnd(true); }
   ai.busy = true; aiDraw();
-  $('aiMsg').textContent = defOk ? 'AI 思考中…' : '✗ 這手沒化解對手殺著，可以悔棋重下。';
+  $('aiMsg').textContent = 'AI 思考中…';
   setTimeout(() => {
+    // 判斷這手有沒有化解：衝四爭先，或下完後對手已無殺著
+    const defOk = !needDefend || winsNear(ai.b, i, me).length > 0 || !killerMoves(ai.b, o).length;
     const m = aiChoose(ai.b, o, $('aiLevel').value);
     aiPlay(m, o); ai.busy = false;
     if (makesFive(ai.b, m, o)) { aiDraw(); return aiEnd(false); }
     aiDraw();
     const tip = coachBefore();
-    if (defOk || !needDefend) $('aiMsg').textContent = tip || `AI 下 ${moveName(m)}，輪到你。`;
-    else $('aiMsg').textContent += ' ' + tip;
-  }, 30);
+    $('aiMsg').textContent = defOk ? (tip || `AI 下 ${moveName(m)}，輪到你。`) : `✗ 上一手沒化解對手殺著，可以悔棋重下。 ${tip}`;
+  }, 20);
 };
 $('aiUndo').onclick = () => {
   if (ai.busy) return;
@@ -369,7 +371,7 @@ if (store.get('ghToken', '')) gistSync(true);
 // 按住約 0.25 秒出現放大鏡（在手指上方），移動手指對準交叉點，放開即落子；
 // 輕點仍照原本方式落子。手指移出棋盤後放開則取消。
 function attachLoupe(cv) {
-  const SIZE = 110, ZOOM = 1.6;
+  const SIZE = 110, ZOOM = 1.3;
   const lp = document.createElement('canvas');
   lp.className = 'loupe';
   Object.assign(lp.style, { position: 'fixed', display: 'none', width: SIZE + 'px', height: SIZE + 'px', pointerEvents: 'none', zIndex: 10, borderRadius: '50%', boxShadow: '0 4px 16px #0006' });
