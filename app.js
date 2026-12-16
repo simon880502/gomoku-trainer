@@ -179,6 +179,7 @@ function aiSave(result) {
   log.unshift({ t: Date.now(), me: ai.me, level: $('aiLevel').value, result, moves: ai.hist.map(moveName) });
   store.set('aiLog', log.slice(0, 300));
   ai.saved = true;
+  if (store.get('ghToken', '')) gistSync(true);
 }
 function aiNew() {
   if (ai.b && !ai.over) aiSave('未完');
@@ -249,16 +250,17 @@ const lg = { game: null, step: 0 };
 function renderLog() {
   $('logView').hidden = true; $('logList').hidden = false;
   const log = store.get('aiLog', []);
-  if (!log.length) { $('logList').innerHTML = '<div class="card">還沒有紀錄。和 AI 下完一局（或下到一半按新局）就會自動存在這台裝置。</div>'; return; }
+  if (!log.length) { $('logList').innerHTML = syncCard() + '<div class="card">還沒有紀錄。和 AI 下完一局（或下到一半按新局）就會自動存檔。</div>'; bindSync(); return; }
   const by = {}; log.forEach(g => { const k = (g.me === BLACK ? '黑' : '白') + LV[g.level]; by[k] = by[k] || { w: 0, l: 0 }; if (g.result === '勝') by[k].w++; if (g.result === '負') by[k].l++; });
   const sum = Object.entries(by).map(([k, v]) => `<div class="row"><span>執${k}</span><b>${v.w} 勝 ${v.l} 敗</b></div>`).join('');
-  $('logList').innerHTML = `<div class="card"><h3>對 AI 戰績</h3>${sum}</div>` + log.map((g, n) => {
+  $('logList').innerHTML = syncCard() + `<div class="card"><h3>對 AI 戰績</h3>${sum}</div>` + log.map((g, n) => {
     const d = new Date(g.t), ds = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     const col = g.result === '勝' ? '#2f7d4a' : g.result === '負' ? '#c8551b' : '#7a6a55';
     return `<div class="card logItem" data-n="${n}" style="cursor:pointer"><div class="row"><span>${ds} · 執${g.me === BLACK ? '黑' : '白'} · ${LV[g.level]}</span><b style="color:${col}">${g.result}</b></div><small>${g.moves.length} 手 · 點擊回放</small></div>`;
   }).join('') + '<div class="bar"><button id="logExport">匯出紀錄 (JSON)</button><button id="logClear">清除全部</button></div>';
   document.querySelectorAll('.logItem').forEach(el => el.onclick = () => openLog(log[+el.dataset.n]));
   $('logExport').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(log, null, 1)], { type: 'application/json' })); a.download = 'gomoku-ai-log.json'; a.click(); };
+  bindSync();
   $('logClear').onclick = () => { if (confirm('確定清除全部對戰紀錄？無法復原。')) { store.set('aiLog', []); renderLog(); } };
 }
 function openLog(g) {
@@ -286,3 +288,79 @@ renderWeak();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 // 離開頁面時保存未完對局
 window.addEventListener('pagehide', () => { if (ai.b && !ai.over) aiSave('未完'); });
+
+// ---------- GitHub Gist 雲端同步 ----------
+// token 只存在本機 localStorage，不會送到 api.github.com 以外的地方
+const GIST_DESC = 'gomoku-trainer-sync', GIST_FILE = 'gomoku-sync.json';
+function syncCard() {
+  const tok = store.get('ghToken', ''), last = store.get('syncAt', 0);
+  const lastTxt = last ? new Date(last).toLocaleString() : '尚未同步';
+  if (!tok) return `<div class="card"><h3>雲端同步（GitHub Gist）</h3>
+    <p><small>貼上只勾 <b>gist</b> 權限的 classic token（github.com/settings/tokens/new?scopes=gist），紀錄會存成私密 gist，多台裝置共用。token 只存在這台裝置；裝置遺失請到 github.com/settings/tokens 撤銷。</small></p>
+    <div class="bar"><input id="ghTok" type="password" placeholder="ghp_…" autocomplete="off" style="flex:1;padding:8px;border-radius:8px;border:1px solid #b9a98c">
+    <button id="ghSave" class="primary">連結並同步</button></div><p id="syncMsg" class="msg"></p></div>`;
+  return `<div class="card"><h3>雲端同步（GitHub Gist）</h3>
+    <div class="row"><span>上次同步</span><small id="syncAt">${lastTxt}</small></div>
+    <div class="bar"><button id="ghSync" class="primary">立即同步</button><button id="ghLogout">登出（清除 token）</button></div>
+    <p id="syncMsg" class="msg"></p></div>`;
+}
+function bindSync() {
+  const msg = t => { const m = $('syncMsg'); if (m) m.textContent = t; };
+  if ($('ghSave')) $('ghSave').onclick = async () => {
+    const t = $('ghTok').value.trim(); if (!t) return;
+    store.set('ghToken', t); store.set('gistId', '');
+    msg('同步中…'); const r = await gistSync(); if (r !== true) { store.set('ghToken', ''); msg(r); } else renderLog();
+  };
+  if ($('ghSync')) $('ghSync').onclick = async () => { msg('同步中…'); const r = await gistSync(); r === true ? renderLog() : msg(r); };
+  if ($('ghLogout')) $('ghLogout').onclick = () => { store.set('ghToken', ''); store.set('gistId', ''); renderLog(); };
+}
+async function gh(path, opt = {}) {
+  const r = await fetch('https://api.github.com' + path, { ...opt, cache: 'no-store', headers: { Authorization: 'Bearer ' + store.get('ghToken', ''), Accept: 'application/vnd.github+json', ...(opt.body ? { 'Content-Type': 'application/json' } : {}) } });
+  if (!r.ok) throw new Error(r.status === 401 ? 'token 無效或已撤銷' : r.status === 403 || r.status === 404 ? 'token 沒有 gist 權限' : 'GitHub 錯誤 ' + r.status);
+  return r.json();
+}
+function mergeData(remote) {
+  const byT = new Map();
+  [...(remote.aiLog || []), ...store.get('aiLog', [])].forEach(g => byT.set(g.t, g));
+  const log = [...byT.values()].sort((a, b) => b.t - a.t).slice(0, 300);
+  const prog = { ...(remote.prog || {}) };
+  Object.entries(store.get('prog', {})).forEach(([id, v]) => {
+    const r = prog[id] || { ok: 0, bad: 0 };
+    prog[id] = { ok: Math.max(r.ok, v.ok), bad: Math.max(r.bad, v.bad) };
+  });
+  const aiRec = { w: log.filter(g => g.result === '勝').length, l: log.filter(g => g.result === '負').length };
+  return { v: 1, aiLog: log, prog, aiRec };
+}
+let syncing = null;
+async function gistSync(silent) {
+  if (syncing) return syncing;
+  syncing = (async () => {
+    try {
+      let id = store.get('gistId', ''), remote = {};
+      if (!id) {
+        for (let page = 1; page <= 5 && !id; page++) {
+          const list = await gh(`/gists?per_page=100&page=${page}`);
+          const f = list.find(x => x.description === GIST_DESC && x.files[GIST_FILE]); if (f) id = f.id;
+          if (list.length < 100) break;
+        }
+      }
+      if (id) {
+        const g = await gh('/gists/' + id);
+        const f = g.files[GIST_FILE];
+        if (f) { let txt = f.content; if (f.truncated) txt = await (await fetch(f.raw_url, { cache: 'no-store' })).text(); try { remote = JSON.parse(txt); } catch { } }
+      }
+      const data = mergeData(remote);
+      const body = JSON.stringify({ description: GIST_DESC, files: { [GIST_FILE]: { content: JSON.stringify(data) } } });
+      if (id) await gh('/gists/' + id, { method: 'PATCH', body });
+      else id = (await gh('/gists', { method: 'POST', body: JSON.stringify({ ...JSON.parse(body), public: false }) })).id;
+      store.set('gistId', id); store.set('aiLog', data.aiLog); store.set('prog', data.prog); store.set('aiRec', data.aiRec);
+      store.set('syncAt', Date.now());
+      aiRecordText(); updateScore();
+      return true;
+    } catch (e) {
+      return silent ? false : (navigator.onLine ? e.message : '離線中，稍後再同步');
+    } finally { setTimeout(() => { syncing = null; }, 0); }
+  })();
+  return syncing;
+}
+if (store.get('ghToken', '')) gistSync(true);
