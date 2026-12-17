@@ -137,21 +137,22 @@ function renderWeak() {
     return `<div class="row"><span>${T[t]}</span><small>失誤 ${m}/${tot}（${pct}%）</small></div><div class="meter"><i style="width:${pct}%"></i></div>`;
   }).join('');
   $('weak').innerHTML = `
+  <div class="card"><small>以下分析來自棋譜主人 <b>tmsimonzh</b> 的 PlayOK 對局；練習題大家共用，答題進度各自記錄。</small></div>
   <div class="card"><h3>戰績（${S.games} 局）</h3>
     <div class="row"><span>執黑（先手）</span><b>${r.B.win} 勝 ${r.B.loss} 敗 · ${rate(r.B)}%</b></div>
     <div class="row"><span>執白（後手）</span><b>${r.W.win} 勝 ${r.W.loss} 敗 · ${rate(r.W)}%</b></div>
   </div>
   <div class="card"><h3>實戰關鍵局面的失誤率</h3>${rows}
-    <small>從你的棋譜逐手分析：輪到你下時，盤面是否有必勝/必防的手，以及你有沒有下對。</small></div>
-  <div class="card"><h3>診斷</h3>
+    <small>逐手分析棋譜：輪到棋譜主人下時，盤面是否有必勝/必防的手，以及有沒有下對。</small></div>
+  <div class="card"><h3>診斷（棋譜主人）</h3>
     <p>1. <b>執白是最大弱項</b>：勝率 ${rate(r.W)}%，黑 ${rate(r.B)}%。後手要先防守，常在對手做出「活三+四」時才發現。</p>
-    <p>2. <b>輸棋幾乎都是被四三/雙活三殺</b>：你擋四很準，但對手前一兩手做出雙威脅時沒提前破壞。化解殺著的失誤率是 ${(S.total.defend ? Math.round((S.miss.defend || 0) / S.total.defend * 100) : 0)}%。</p>
+    <p>2. <b>輸棋幾乎都是被四三/雙活三殺</b>：擋四很準，但對手前一兩手做出雙威脅時沒提前破壞。化解殺著的失誤率是 ${(S.total.defend ? Math.round((S.miss.defend || 0) / S.total.defend * 100) : 0)}%。</p>
     <p>3. <b>有殺著卻沒下</b>：自己能做活四/四三時，錯過率 ${(S.total.attack ? Math.round((S.miss.attack || 0) / S.total.attack * 100) : 0)}%，常把贏棋拖成輸棋。</p>
     <p>4. <b>${S.giveUps} 局</b>在看到必輸時下到角落（n1、o1、o15）放棄。練到能在更早一步看到威脅。</p>
     <p>建議順序：「防守：化解對手殺著」→「進攻：找殺著」→ AI 對戰執白，開教練提醒。</p></div>
   <div class="card"><h3>練習進度</h3><div class="row"><span>已解題</span><b>${done} / ${PUZZLES.length}</b></div>
     <div class="meter"><i class="good" style="width:${done / PUZZLES.length * 100}%"></i></div>
-    <small>其中來自你實戰、需要化解殺著的題：${mineDefend.length} 題</small></div>`;
+    <small>其中來自棋譜主人實戰、需要化解殺著的題：${mineDefend.length} 題</small></div>`;
 }
 
 // ---------- 練習題 ----------
@@ -177,7 +178,7 @@ function nextPuzzle() {
   if (pz.cur && P.length > 1 && pick.id === pz.cur.id) return nextPuzzle();
   pz.cur = pick; pz.shown = false; pz.tries = 0; pz.board = pick.b.split('').map(Number);
   const g = GAMES[pick.g];
-  const who = pick.mine ? '你實戰中' + (pick.missed ? '<b class="c-acc">下錯了</b>' : '下對了') : '對手的局面';
+  const who = pick.mine ? '棋譜主人實戰中' + (pick.missed ? '<b class="c-acc">下錯了</b>' : '下對了') : '對手的局面';
   $('pzPrompt').innerHTML = `${CNAME(pick.c)}方 · ${PROMPT[pick.type]}`;
   $('pzMsg').className = 'msg'; $('pzMsg').innerHTML = `<small>${g.date} 第 ${pick.k + 1} 手 · ${who}</small>`;
   updateScore();
@@ -201,7 +202,7 @@ $('pzBoard').onclick = e => {
     const b = pz.board.slice(); b[i] = p.c;
     drawBoard($('pzBoard'), b, { last: i, hints: p.a.filter(x => x !== i), five: findFive(b) || [] });
     let extra = p.a.length > 1 ? `（其他正解：${p.a.filter(x => x !== i).map(moveName).join('、')}）` : '';
-    if (p.mine && p.missed) extra += `<br>實戰你下的是 ${p.played >= 0 ? moveName(p.played) : '放棄'}。`;
+    if (p.mine && p.missed) extra += `<br>實戰中下的是 ${p.played >= 0 ? moveName(p.played) : '放棄'}。`;
     sfx.stone(); sfx.ok();
     $('pzMsg').className = 'msg ok'; $('pzMsg').innerHTML = `✓ 正確 ${moveName(i)} ${extra}`;
   } else {
@@ -383,9 +384,16 @@ function syncCard() {
     <button id="vaultOpen" class="primary">解鎖並同步</button></div><p id="syncMsg" class="msg"></p>
     <details><summary><small>改用 token</small></summary>${tokenForm}</details></div>`;
   if (!tok) return `<div class="card"><h3>雲端同步（GitHub Gist）</h3>
-    <p><small>貼上只勾 <b>gist</b> 權限的 classic token（github.com/settings/tokens/new?scopes=gist），紀錄會存成私密 gist，多台裝置共用。token 只存在這台裝置；裝置遺失請到 github.com/settings/tokens 撤銷。</small></p>
+    <p style="margin:4px 0"><small>每個人用自己的 GitHub 帳號，紀錄存成自己帳號下的私密 gist，換手機也能接著用。</small></p>
+    <ol style="margin:6px 0;padding-left:20px;font-size:14px">
+      <li>登入<b>個人</b> GitHub 帳號（公司帳號不能用 gist），確認右上角頭像是自己的。</li>
+      <li>開啟 <a href="https://github.com/settings/tokens/new?scopes=gist&description=gomoku-trainer" target="_blank" rel="noopener">建立 token 頁面</a>，Scopes 只勾 <b>gist</b>，按 Generate token。</li>
+      <li>複製 <code>ghp_…</code> 貼到下面。</li>
+    </ol>
+    <p style="margin:4px 0"><small>token 只存在這台裝置。手機遺失請到 github.com/settings/tokens 刪除它。</small></p>
     ${tokenForm}<p id="syncMsg" class="msg"></p></div>`;
   return `<div class="card"><h3>雲端同步（GitHub Gist）</h3>
+    <div class="row"><span>已連結帳號</span><b>${store.get('ghUser', '') || '…'}</b></div>
     <div class="row"><span>上次同步</span><small id="syncAt">${lastTxt}</small></div>
     <div class="bar"><button id="ghSync" class="primary">立即同步</button><button id="ghLogout">登出</button></div>
     <p id="syncMsg" class="msg"></p></div>`;
@@ -394,7 +402,7 @@ function bindSync() {
   const msg = t => { const m = $('syncMsg'); if (m) m.textContent = t; };
   if ($('ghSave')) $('ghSave').onclick = async () => {
     const t = $('ghTok').value.trim(); if (!t) return;
-    store.set('ghToken', t); store.set('gistId', '');
+    store.set('ghToken', t); store.set('gistId', ''); store.set('ghUser', '');
     msg('同步中…'); const r = await gistSync(); if (r !== true) { store.set('ghToken', ''); msg(r); } else renderLog();
   };
   if ($('vaultOpen')) {
@@ -410,11 +418,21 @@ function bindSync() {
     $('vaultPw').onkeydown = e => { if (e.key === 'Enter') go(); };
   }
   if ($('ghSync')) $('ghSync').onclick = async () => { msg('同步中…'); const r = await gistSync(); r === true ? renderLog() : msg(r); };
-  if ($('ghLogout')) $('ghLogout').onclick = () => { store.set('ghToken', ''); store.set('gistId', ''); renderLog(); };
+  if ($('ghLogout')) $('ghLogout').onclick = () => {
+    if (!confirm('登出這台裝置的雲端同步？雲端的 gist 不會被刪除。')) return;
+    const wipe = confirm('要不要同時清除這台裝置上的紀錄與練習進度？\n（換別人的帳號使用時請按「確定」，避免紀錄混到別人的帳號）');
+    ['ghToken', 'gistId', 'ghUser', 'syncAt'].forEach(k => store.set(k, ''));
+    if (wipe) ['aiLog', 'prog', 'aiRec'].forEach(k => localStorage.removeItem('gt.' + k));
+    aiRecordText(); updateScore(); renderLog();
+  };
 }
 async function gh(path, opt = {}) {
   const r = await fetch('https://api.github.com' + path, { ...opt, cache: 'no-store', headers: { Authorization: 'Bearer ' + store.get('ghToken', ''), Accept: 'application/vnd.github+json', ...(opt.body ? { 'Content-Type': 'application/json' } : {}) } });
-  if (!r.ok) throw new Error(r.status === 401 ? 'token 無效或已撤銷' : r.status === 403 || r.status === 404 ? 'token 沒有 gist 權限' : 'GitHub 錯誤 ' + r.status);
+  if (!r.ok) {
+    let m = ''; try { m = (await r.json()).message || ''; } catch { }
+    if (/Enterprise Managed/i.test(m)) throw new Error('這是公司（企業託管）帳號，不能用 gist。請改用個人帳號的 token，並刪掉這個 token。');
+    throw new Error(r.status === 401 ? 'token 無效或已撤銷' : r.status === 403 || r.status === 404 ? 'token 沒有 gist 權限（建立時要勾 gist）' : 'GitHub 錯誤 ' + r.status);
+  }
   return r.json();
 }
 function mergeData(remote) {
@@ -434,6 +452,7 @@ async function gistSync(silent) {
   if (syncing) return syncing;
   syncing = (async () => {
     try {
+      if (!store.get('ghUser', '')) store.set('ghUser', (await gh('/user')).login);
       let id = store.get('gistId', ''), remote = {};
       if (!id) {
         for (let page = 1; page <= 5 && !id; page++) {

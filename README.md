@@ -15,6 +15,10 @@
 - **紀錄**：和 AI 的每局自動存在本機，可逐手回放、顯示手順、匯出 JSON
 - **雲端同步**：貼上只有 `gist` 權限的 GitHub token，紀錄與練習進度存成私密 gist，多裝置合併同步
 
+## 給朋友用
+直接分享網址即可。練習題共用；答題進度、AI 對戰紀錄各自存在自己的手機。
+要跨裝置同步：在「紀錄」分頁照步驟用**個人** GitHub 帳號建立只勾 `gist` 的 token 貼上，資料會存在自己帳號的私密 gist（公司/企業託管帳號不能用 gist）。
+
 ## 更新棋譜
 1. 把 PlayOK 匯出的棋譜覆蓋 `games.pgn`
 2. `python3 tools/parse.py` 產生 `games.js`（對手匿名化），再 `node tools/build.js` 產生題目與統計 `data.js`（約 2 分鐘）
