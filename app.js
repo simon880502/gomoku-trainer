@@ -373,46 +373,42 @@ async function vaultDecrypt(v, pw) {
   return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(v.iv) }, key, unb64(v.ct)));
 }
 const GIST_DESC = 'gomoku-trainer-sync', GIST_FILE = 'gomoku-sync.json';
+// 檔名：每個使用者一個檔案，存在擁有者的同一個 gist
+function userFile(name) {
+  const n = name.trim().toLowerCase();
+  if (/^[a-z0-9_-]{1,40}$/.test(n)) return `u-${n}.json`;
+  return 'u-x' + [...new TextEncoder().encode(n)].map(b => b.toString(16).padStart(2, '0')).join('') + '.json';
+}
 function syncCard() {
-  const tok = store.get('ghToken', ''), last = store.get('syncAt', 0);
+  const tok = store.get('ghToken', ''), last = store.get('syncAt', 0), name = store.get('syncName', '');
   const lastTxt = last ? new Date(last).toLocaleString() : '尚未同步';
-  const tokenForm = `<div class="bar"><input id="ghTok" type="password" placeholder="ghp_…" autocomplete="off" style="flex:1">
-    <button id="ghSave"${VAULT ? '' : ' class="primary"'}>連結並同步</button></div>`;
-  if (!tok && VAULT) return `<div class="card"><h3>雲端同步</h3>
-    <p><small>輸入你的同步密碼解鎖。密碼只在這台裝置上解密，不會傳出去。</small></p>
-    <div class="bar"><input id="vaultPw" type="password" placeholder="同步密碼" autocomplete="current-password" style="flex:1">
-    <button id="vaultOpen" class="primary">解鎖並同步</button></div><p id="syncMsg" class="msg"></p>
-    <details><summary><small>改用 token</small></summary>${tokenForm}</details></div>`;
-  if (!tok) return `<div class="card"><h3>雲端同步（GitHub Gist）</h3>
-    <p style="margin:4px 0"><small>每個人用自己的 GitHub 帳號，紀錄存成自己帳號下的私密 gist，換手機也能接著用。</small></p>
-    <ol style="margin:6px 0;padding-left:20px;font-size:14px">
-      <li>登入<b>個人</b> GitHub 帳號（公司帳號不能用 gist），確認右上角頭像是自己的。</li>
-      <li>開啟 <a href="https://github.com/settings/tokens/new?scopes=gist&description=gomoku-trainer" target="_blank" rel="noopener">建立 token 頁面</a>，Scopes 只勾 <b>gist</b>，按 Generate token。</li>
-      <li>複製 <code>ghp_…</code> 貼到下面。</li>
-    </ol>
-    <p style="margin:4px 0"><small>token 只存在這台裝置。手機遺失請到 github.com/settings/tokens 刪除它。</small></p>
-    ${tokenForm}<p id="syncMsg" class="msg"></p></div>`;
-  return `<div class="card"><h3>雲端同步（GitHub Gist）</h3>
-    <div class="row"><span>已連結帳號</span><b>${store.get('ghUser', '') || '…'}</b></div>
+  if (tok) return `<div class="card"><h3>雲端同步</h3>
+    <div class="row"><span>使用者</span><b>${name ? escapeHtml(name) : '（擁有者 token）'}</b></div>
     <div class="row"><span>上次同步</span><small id="syncAt">${lastTxt}</small></div>
     <div class="bar"><button id="ghSync" class="primary">立即同步</button><button id="ghLogout">登出</button></div>
     <p id="syncMsg" class="msg"></p></div>`;
+  if (VAULT) return `<div class="card"><h3>雲端同步</h3>
+    <p style="margin:4px 0"><small>輸入你的名字和共用密碼。紀錄依名字分開保存，換手機用同一個名字登入就能接著用。</small></p>
+    <div class="bar"><input id="syncNameIn" type="text" placeholder="你的名字（例如 amy）" autocomplete="username" maxlength="20" style="flex:1;font:inherit;padding:8px 12px;border-radius:8px;border:var(--bw) solid var(--border);background:var(--btn);color:var(--ink)"></div>
+    <div class="bar"><input id="vaultPw" type="password" placeholder="共用密碼" autocomplete="current-password" style="flex:1">
+    <button id="vaultOpen" class="primary">登入並同步</button></div><p id="syncMsg" class="msg"></p></div>`;
+  return `<div class="card"><h3>雲端同步</h3><p><small>尚未設定。紀錄目前只存在這台裝置，可用下方「匯出紀錄」備份。</small></p></div>`;
 }
+function escapeHtml(t) { return t.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
 function bindSync() {
   const msg = t => { const m = $('syncMsg'); if (m) m.textContent = t; };
-  if ($('ghSave')) $('ghSave').onclick = async () => {
-    const t = $('ghTok').value.trim(); if (!t) return;
-    store.set('ghToken', t); store.set('gistId', ''); store.set('ghUser', '');
-    msg('同步中…'); const r = await gistSync(); if (r !== true) { store.set('ghToken', ''); msg(r); } else renderLog();
-  };
   if ($('vaultOpen')) {
+    $('syncNameIn').value = store.get('lastName', '');
     const go = async () => {
-      const pw = $('vaultPw').value; if (!pw) return;
-      msg('解鎖中…');
+      const name = $('syncNameIn').value.trim(), pw = $('vaultPw').value;
+      if (!name) return msg('請輸入名字');
+      if (!pw) return msg('請輸入密碼');
+      msg('登入中…');
       let t;
       try { t = await vaultDecrypt(VAULT, pw); } catch { return msg('密碼錯誤'); }
-      store.set('ghToken', t); msg('同步中…');
-      const r = await gistSync(); if (r !== true) { store.set('ghToken', ''); msg(r); } else renderLog();
+      store.set('ghToken', t); store.set('syncName', name); store.set('lastName', name); store.set('gistId', '');
+      msg('同步中…');
+      const r = await gistSync(); if (r !== true) { store.set('ghToken', ''); store.set('syncName', ''); msg(r); } else renderLog();
     };
     $('vaultOpen').onclick = go;
     $('vaultPw').onkeydown = e => { if (e.key === 'Enter') go(); };
@@ -420,8 +416,8 @@ function bindSync() {
   if ($('ghSync')) $('ghSync').onclick = async () => { msg('同步中…'); const r = await gistSync(); r === true ? renderLog() : msg(r); };
   if ($('ghLogout')) $('ghLogout').onclick = () => {
     if (!confirm('登出這台裝置的雲端同步？雲端的 gist 不會被刪除。')) return;
-    const wipe = confirm('要不要同時清除這台裝置上的紀錄與練習進度？\n（換別人的帳號使用時請按「確定」，避免紀錄混到別人的帳號）');
-    ['ghToken', 'gistId', 'ghUser', 'syncAt'].forEach(k => store.set(k, ''));
+    const wipe = confirm('要不要同時清除這台裝置上的紀錄與練習進度？\n（換別人用這台裝置時請按「確定」，避免紀錄混到別人名下）');
+    ['ghToken', 'gistId', 'ghUser', 'syncAt', 'syncName'].forEach(k => store.set(k, ''));
     if (wipe) ['aiLog', 'prog', 'aiRec'].forEach(k => localStorage.removeItem('gt.' + k));
     aiRecordText(); updateScore(); renderLog();
   };
@@ -452,22 +448,22 @@ async function gistSync(silent) {
   if (syncing) return syncing;
   syncing = (async () => {
     try {
-      if (!store.get('ghUser', '')) store.set('ghUser', (await gh('/user')).login);
+      const FILE = store.get('syncName', '') ? userFile(store.get('syncName', '')) : GIST_FILE;
       let id = store.get('gistId', ''), remote = {};
       if (!id) {
         for (let page = 1; page <= 5 && !id; page++) {
           const list = await gh(`/gists?per_page=100&page=${page}`);
-          const f = list.find(x => x.description === GIST_DESC && x.files[GIST_FILE]); if (f) id = f.id;
+          const f = list.find(x => x.description === GIST_DESC); if (f) id = f.id;
           if (list.length < 100) break;
         }
       }
       if (id) {
         const g = await gh('/gists/' + id);
-        const f = g.files[GIST_FILE];
+        const f = g.files[FILE];
         if (f) { let txt = f.content; if (f.truncated) txt = await (await fetch(f.raw_url, { cache: 'no-store' })).text(); try { remote = JSON.parse(txt); } catch { } }
       }
       const data = mergeData(remote);
-      const body = JSON.stringify({ description: GIST_DESC, files: { [GIST_FILE]: { content: JSON.stringify(data) } } });
+      const body = JSON.stringify({ description: GIST_DESC, files: { [FILE]: { content: JSON.stringify(data) } } });
       if (id) await gh('/gists/' + id, { method: 'PATCH', body });
       else id = (await gh('/gists', { method: 'POST', body: JSON.stringify({ ...JSON.parse(body), public: false }) })).id;
       store.set('gistId', id); store.set('aiLog', data.aiLog); store.set('prog', data.prog); store.set('aiRec', data.aiRec);
