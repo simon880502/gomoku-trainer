@@ -129,6 +129,42 @@ const isKiller = (b, i, c) => makesDoubleFour(b, i, c) || makesFourThree(b, i, c
 function killerMoves(b, c) {
   return candidates(b, 2).filter(i => isKiller(b, i, c));
 }
+// 驗證殺著：攻方下 m 後，對手任何應手（含反衝四）攻方都能在 depth 步殺著內連五（保守判斷）
+function forcedWin(b, m, c, depth = 2) {
+  const o = opp(c); b[m] = c; let res;
+  if (makesFive(b, m, c)) res = true;
+  else {
+    const w = winningPoints(b, c);
+    if (w.length >= 2) res = true;
+    else if (depth <= 0) res = false;
+    else if (w.length === 1) {
+      if (winningPoints(b, o).length) res = false;
+      else { b[w[0]] = o; res = hasForcedWin(b, c, depth - 1); b[w[0]] = 0; }
+    } else {
+      // 三類威脅：對手的有效應手只會在經過 m 的線上，或是對手自己衝四（保守算失敗）
+      res = true;
+      const onLine = new Set(linePoints(m));
+      for (const r of candidates(b, 2)) {
+        if (b[r]) continue;
+        b[r] = o;
+        const counter = winsNear(b, r, o).length > 0;
+        let ok;
+        if (counter) ok = false;
+        else if (!onLine.has(r)) ok = true; // 不在威脅線上也沒衝四：擋不住，不必細算
+        else ok = hasForcedWin(b, c, depth - 1);
+        b[r] = 0; if (!ok) { res = false; break; }
+      }
+    }
+  }
+  b[m] = 0; return res;
+}
+function hasForcedWin(b, c, depth) {
+  if (winningPoints(b, c).length) return true;
+  for (const k of candidates(b, 2)) if (isKiller(b, k, c) && forcedWin(b, k, c, depth)) return true;
+  return false;
+}
+// 驗證過的必勝殺著
+function provenKillers(b, c) { return killerMoves(b, c).filter(m => forcedWin(b, m, c)); }
 // 對手有必勝手時，哪些應手能化解（只看對手殺著所在線上的點，加上自己衝四的點）
 function defenses(b, c) {
   const o = opp(c), kills = killerMoves(b, o);

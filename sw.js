@@ -1,5 +1,5 @@
-const CACHE = 'gomoku-trainer-v15';
-const FILES = ['./', 'index.html', 'style.css?v=15', 'app.js?v=15', 'engine.js?v=15', 'games.js?v=15', 'data.js?v=15', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'gomoku-trainer-v16';
+const FILES = ['./', 'index.html', 'style.css?v=16', 'app.js?v=16', 'engine.js?v=16', 'games.js?v=16', 'data.js?v=16', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
 // 先網路後快取：更新後馬上看到新版，離線時用快取

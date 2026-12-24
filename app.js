@@ -202,6 +202,7 @@ const PROMPT = {
 function pool() {
   const f = $('pzFilter').value;
   if (f === 'all') return PUZZLES;
+  if (f === 'attackReal') return PUZZLES.filter(p => p.type === 'attack' && !p.gen);
   if (f === 'focus') return PUZZLES.filter(p => p.type === 'defend' || p.type === 'attack' || (p.mine && p.missed));
   return PUZZLES.filter(p => p.type === f);
 }
@@ -213,10 +214,10 @@ function nextPuzzle() {
   for (const p of P) { r -= w(p); if (r <= 0) { pick = p; break; } }
   if (pz.cur && P.length > 1 && pick.id === pz.cur.id) return nextPuzzle();
   pz.cur = pick; pz.shown = false; pz.tries = 0; pz.board = pick.b.split('').map(Number);
-  const g = GAMES[pick.g];
+  const g = pick.gen ? null : GAMES[pick.g];
   const who = pick.mine ? '棋譜主人實戰中' + (pick.missed ? '<b class="c-acc">下錯了</b>' : '下對了') : '對手的局面';
   $('pzPrompt').innerHTML = `${CNAME(pick.c)}方 · ${PROMPT[pick.type]}`;
-  $('pzMsg').className = 'msg'; $('pzMsg').innerHTML = `<small>${g.date} 第 ${pick.k + 1} 手 · ${who}</small>`;
+  $('pzMsg').className = 'msg'; $('pzMsg').innerHTML = g ? `<small>${g.date} 第 ${pick.k + 1} 手 · ${who}</small>` : '<small>AI 對局生成的殺著題</small>';
   updateScore();
   drawBoard($('pzBoard'), pz.board, { last: pick.last });
 }
@@ -318,8 +319,8 @@ function coachBefore() {
   const me = ai.me, o = opp(me);
   if (winningPoints(ai.b, me).length) return '你有一手成五！';
   if (winningPoints(ai.b, o).length) return '⚠ 對手有四，必須擋。';
-  if (killerMoves(ai.b, me).length) return '你有殺著，找找看。';
-  if (killerMoves(ai.b, o).length) { ai.oppThreat = true; setTimeout(sfx.warn, 150); return '⚠ 對手下一手有殺著（活四/四三/三三），先化解！'; }
+  if (killerMoves(ai.b, me).some(m => forcedWin(ai.b, m, me))) return '你有殺著，找找看。';
+  if (killerMoves(ai.b, o).some(m => forcedWin(ai.b, m, o))) { ai.oppThreat = true; setTimeout(sfx.warn, 150); return '⚠ 對手下一手有殺著（活四/四三/三三），先化解！'; }
   return '';
 }
 $('aiBoard').onclick = e => {
