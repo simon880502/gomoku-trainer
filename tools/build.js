@@ -5,6 +5,8 @@ const root = path.join(__dirname, '..');
 
 const puzzles = [];
 GAMES.forEach((g, gi) => {
+  // 有讓子/換色等特殊記號（例如 "--"、"white"）的對局，黑白順序對不上，不出題
+  if (g.moves.some(m => !/^[a-o]([1-9]|1[0-5])$/.test(m))) { process.stderr.write('s'); return; }
   const me = myColor(g);
   const { steps } = replay(g);
   steps.forEach((st, k) => {
@@ -36,7 +38,16 @@ GAMES.forEach(g => res[myColor(g) === BLACK ? 'B' : 'W'][gameOutcome(g)]++);
 const miss = {}, total = {};
 puzzles.filter(p => p.mine).forEach(p => { total[p.type] = (total[p.type] || 0) + 1; if (p.missed) miss[p.type] = (miss[p.type] || 0) + 1; });
 const giveUps = GAMES.filter(g => gameOutcome(g) === 'loss' && replay(g).steps.some(s => s.stray && s.color === myColor(g))).length;
-const STATS = { res, miss, total, giveUps, games: GAMES.length };
+// 進步比較：最近 30 局 vs 之前
+const RECENT = 30, cut = Math.max(0, GAMES.length - RECENT);
+function period(a, b) {
+  const r = { B: { win: 0, loss: 0, draw: 0 }, W: { win: 0, loss: 0, draw: 0 } }, t = {}, m = {};
+  for (let i = a; i < b; i++) r[myColor(GAMES[i]) === BLACK ? 'B' : 'W'][gameOutcome(GAMES[i])]++;
+  puzzles.filter(p => p.mine && p.g >= a && p.g < b).forEach(p => { t[p.type] = (t[p.type] || 0) + 1; if (p.missed) m[p.type] = (m[p.type] || 0) + 1; });
+  return { n: b - a, res: r, total: t, miss: m, from: GAMES[a].date, to: GAMES[b - 1].date };
+}
+const trend = cut > 0 ? { before: period(0, cut), recent: period(cut, GAMES.length) } : null;
+const STATS = { res, miss, total, giveUps, games: GAMES.length, trend };
 
 fs.writeFileSync(path.join(root, 'data.js'), '// 由 tools/build.js 產生\nconst PUZZLES=' + JSON.stringify(puzzles) + ';\nconst STATS=' + JSON.stringify(STATS) + ';\n');
 console.log('\n' + puzzles.length, 'puzzles', JSON.stringify(STATS));

@@ -144,15 +144,51 @@ function renderWeak() {
   </div>
   <div class="card"><h3>實戰關鍵局面的失誤率</h3>${rows}
     <small>逐手分析棋譜：輪到棋譜主人下時，盤面是否有必勝/必防的手，以及有沒有下對。</small></div>
-  <div class="card"><h3>診斷（棋譜主人）</h3>
-    <p>1. <b>執白是最大弱項</b>：勝率 ${rate(r.W)}%，黑 ${rate(r.B)}%。後手要先防守，常在對手做出「活三+四」時才發現。</p>
-    <p>2. <b>輸棋幾乎都是被四三/雙活三殺</b>：擋四很準，但對手前一兩手做出雙威脅時沒提前破壞。化解殺著的失誤率是 ${(S.total.defend ? Math.round((S.miss.defend || 0) / S.total.defend * 100) : 0)}%。</p>
-    <p>3. <b>有殺著卻沒下</b>：自己能做活四/四三時，錯過率 ${(S.total.attack ? Math.round((S.miss.attack || 0) / S.total.attack * 100) : 0)}%，常把贏棋拖成輸棋。</p>
-    <p>4. <b>${S.giveUps} 局</b>在看到必輸時下到角落（n1、o1、o15）放棄。練到能在更早一步看到威脅。</p>
-    <p>建議順序：「防守：化解對手殺著」→「進攻：找殺著」→ AI 對戰執白，開教練提醒。</p></div>
+  ${trendCard(S)}
+  ${diagCard(S, rate)}
   <div class="card"><h3>練習進度</h3><div class="row"><span>已解題</span><b>${done} / ${PUZZLES.length}</b></div>
     <div class="meter"><i class="good" style="width:${done / PUZZLES.length * 100}%"></i></div>
     <small>其中來自棋譜主人實戰、需要化解殺著的題：${mineDefend.length} 題</small></div>`;
+}
+
+// 進步比較卡：最近 30 局 vs 之前
+const TYPE_NAME = { win: '一手勝', block: '擋四', attack: '找殺著', defend: '化解殺著' };
+const pct = (m, t) => t ? Math.round((m || 0) / t * 100) : null;
+const winPct = o => { const n = o.win + o.loss + o.draw; return n ? Math.round(o.win / n * 100) : null; };
+function trendCard(S) {
+  const T = S.trend; if (!T) return '';
+  const b = T.before, r = T.recent;
+  const arrow = (x, y, lowerBetter) => {
+    if (x == null || y == null) return '';
+    const d = y - x; if (Math.abs(d) < 3) return '<small>持平</small>';
+    const good = lowerBetter ? d < 0 : d > 0;
+    return `<b class="${good ? 'c-ok' : 'c-acc'}">${good ? '▲ 進步' : '▼ 退步'}</b>`;
+  };
+  const line = (label, x, y, lowerBetter) => `<div class="row"><span>${label}</span><span>${x ?? '–'}% → <b>${y ?? '–'}%</b> ${arrow(x, y, lowerBetter)}</span></div>`;
+  return `<div class="card"><h3>進步比較</h3>
+    <small>之前 ${b.n} 局（${b.from}–${b.to}）→ 最近 ${r.n} 局（${r.from}–${r.to}）</small>
+    <p style="margin:6px 0 2px"><b>勝率</b></p>
+    ${line('執黑', winPct(b.res.B), winPct(r.res.B))}${line('執白', winPct(b.res.W), winPct(r.res.W))}
+    <p style="margin:6px 0 2px"><b>失誤率（越低越好）</b></p>
+    ${['defend', 'attack', 'block', 'win'].map(t => line(TYPE_NAME[t], pct(b.miss[t], b.total[t]), pct(r.miss[t], r.total[t]), true)).join('')}
+  </div>`;
+}
+// 診斷：依最近表現排出弱點
+function diagCard(S, rate) {
+  const R = S.trend ? S.trend.recent : S, rr = S.trend ? R.res : S.res;
+  const items = [];
+  const wB = winPct(rr.B), wW = winPct(rr.W);
+  if (wW != null && wB != null && wW < wB) items.push([100 - wW, `<b>執白（後手）勝率較低</b>：最近執白 ${wW}%、執黑 ${wB}%。後手要先守住對手的活三，再找反擊。`]);
+  const att = pct(R.miss.attack, R.total.attack), def = pct(R.miss.defend, R.total.defend), blk = pct(R.miss.block, R.total.block);
+  if (att != null) items.push([att, `<b>有殺著卻沒下</b>：自己能做活四/四三/三三時，錯過率 ${att}%。下子前先問自己：「我有沒有一手就贏定的棋？」`]);
+  if (def != null) items.push([def, `<b>沒提前化解對手殺著</b>：失誤率 ${def}%。對手有活三或快成四三時，要先擋關鍵點。`]);
+  if (blk != null && blk >= 10) items.push([blk, `<b>擋四失誤</b>：${blk}%。對手的四一定要擋，沒有例外。`]);
+  items.sort((x, y) => y[0] - x[0]);
+  const order = items.map(x => x[1]).slice(0, 3);
+  const top = items[0] && items[0][1].includes('殺著卻沒下') ? '「進攻：找殺著」→「防守：化解對手殺著」' : '「防守：化解對手殺著」→「進攻：找殺著」';
+  return `<div class="card"><h3>診斷（棋譜主人${S.trend ? '・最近 ' + R.n + ' 局' : ''}）</h3>
+    ${order.map((t, i) => `<p>${i + 1}. ${t}</p>`).join('')}
+    <p>建議順序：${top} → AI 對戰執白，開教練提醒。</p></div>`;
 }
 
 // ---------- 練習題 ----------
